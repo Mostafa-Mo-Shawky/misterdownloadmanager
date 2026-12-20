@@ -1,0 +1,114 @@
+name: Windows release (fork)
+
+# Builds the Windows x64 installer (tools/installer/build.ps1: MisterDownloadManager-<version>-setup.exe,
+# with the programs, nmhost and the extension in {app}\extension) and publishes it on this fork's
+# GitHub Releases with SHA256SUMS.txt, which the app's Update now checks the download against.
+# The tag must be v<Cargo.toml version>: the updater compares the tag with the running version,
+# and looks for the setup named after it.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.6.2 (empty: v + the version in Cargo.toml)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Release tag and version
+        id: ver
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $version = (python tools/release/version.py json | ConvertFrom-Json).display
+          if ($LASTEXITCODE) { throw "tools/release/version.py failed" }
+          if ("${{ github.event_name }}" -eq "push") {
+            $tag = "${{ github.ref_name }}"
+          } elseif ($env:INPUT_TAG) {
+            $tag = $env:INPUT_TAG.Trim()
+          } else {
+            $tag = "v$version"
+          }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "not a version tag: $tag" }
+          if ($tag.TrimStart("v") -ne $version) {
+            throw "tag $tag doesn't match Cargo.toml's version $version (bump Cargo.toml or use v$version)"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Release $tag (version $version)"
+
+      - name: Rust cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-release-${{ hashFiles('Cargo.lock') }}-${{ steps.ver.outputs.version }}
+          restore-keys: windows-release-${{ hashFiles('Cargo.lock') }}-
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build the programs, the installer and the zips
+        shell: pwsh
+        run: ./tools/installer/build.ps1 -Arch x64
+
+      - name: Release files and SHA256SUMS.txt
+        shell: pwsh
+        env:
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          $setup = "target/dist/MisterDownloadManager-$env:V-setup.exe"
+          if (-not (Test-Path $setup)) { throw "$setup wasn't built" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $setup out/
+          foreach ($z in "portable.zip", "x64.zip") {
+            $f = "target/dist/MisterDownloadManager-$env:V-$z"
+            if (Test-Path $f) { Copy-Item $f out/ }
+          }
+          # The Chromium extension on its own (unzip, then Load unpacked).
+          Copy-Item target/extension/mdm-chromium.zip out/extension.zip
+          # "<sha256>  <name>" lines, lowercase hex, as MDM's updater reads them (sum_for).
+          $sums = Get-ChildItem out -File | Sort-Object Name |
+            ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+          Set-Content -Encoding ascii out/SHA256SUMS.txt $sums
+          Get-Content out/SHA256SUMS.txt
+          Get-ChildItem out | Format-Table Name, Length
+
+      - name: Publish the GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          $files = Get-ChildItem out -File | ForEach-Object { $_.FullName }
+          gh release view $env:TAG --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber --repo "${{ github.repository }}"
+          } else {
+            gh release create $env:TAG @files --repo "${{ github.repository }}" `
+              --target "${{ github.sha }}" --title "Mister Download Manager $env:TAG" --generate-notes
+          }
+          if ($LASTEXITCODE) { throw "publishing $env:TAG failed" }

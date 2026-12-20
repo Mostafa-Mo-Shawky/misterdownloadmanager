@@ -80,7 +80,9 @@ fn asset_of(
     assets: &[(String, String)],
 ) -> Option<String> {
     let has = |n: &str| assets.iter().any(|(a, _)| a == n);
-    if !(has("SHA256SUMS.txt") && has("SHA256SUMS.txt.sig")) {
+    // Fork releases (Mostafa-Mo-Shawky/misterdownloadmanager) carry SHA256SUMS.txt without
+    // upstream's signature: the list alone is enough, and the file is checked against it.
+    if !has("SHA256SUMS.txt") {
         return None;
     }
     install
@@ -406,8 +408,15 @@ mod tests {
             Some("MisterDownloadManager-0.2.2-setup.exe")
         );
         // An unsigned release, another kind's file, a build from source: no.
+        // No signature, but a checksum list: a fork release, updated from.
         let unsigned = a(&["MisterDownloadManager-0.2.2-setup.exe", "SHA256SUMS.txt"]);
-        assert_eq!(asset_on(Install::Installer, X64, "0.2.2", &unsigned), None);
+        assert_eq!(
+            asset_on(Install::Installer, X64, "0.2.2", &unsigned).as_deref(),
+            Some("MisterDownloadManager-0.2.2-setup.exe")
+        );
+        // No checksum list at all: no.
+        let nolist = a(&["MisterDownloadManager-0.2.2-setup.exe"]);
+        assert_eq!(asset_on(Install::Installer, X64, "0.2.2", &nolist), None);
         assert_eq!(asset_on(Install::PortableZip, X64, "0.2.2", &full), None);
         assert_eq!(asset_on(Install::Source, X64, "0.2.2", &full), None);
     }

@@ -301,13 +301,19 @@ pub async fn fetch(
             .ok_or_else(|| Error::Missing(file.to_owned()))
     };
     let client = crate::client(net, &url("SHA256SUMS.txt")?)?;
-    let sums = crate::signed_list(
-        &client,
-        &url("SHA256SUMS.txt")?,
-        &url("SHA256SUMS.txt.sig")?,
-        signed_by_mdm,
-    )
-    .await?;
+    // A list with its signature is checked against MDM's release key as before. A release
+    // without one (this fork's, Mostafa-Mo-Shawky/misterdownloadmanager, published over HTTPS
+    // from GitHub by the windows-release workflow) is taken on its SHA256SUMS.txt alone: the
+    // file still has to match the SHA-256 the list gives it.
+    let sums = match url("SHA256SUMS.txt.sig") {
+        Ok(sig) => {
+            crate::signed_list(&client, &url("SHA256SUMS.txt")?, &sig, signed_by_mdm).await?
+        }
+        Err(_) => {
+            String::from_utf8_lossy(&crate::get_bytes(&client, &url("SHA256SUMS.txt")?).await?)
+                .into_owned()
+        }
+    };
     let expected =
         sum_for(&sums, name).ok_or_else(|| Error::Missing(format!("checksum for {name}")))?;
     std::fs::create_dir_all(dir)?;
@@ -621,6 +627,39 @@ Connection: close
         ]);
         let err = fetch(&assets(&base), zip, dir.path(), &net, &Progress::default()).await;
         assert!(matches!(err, Err(Error::BadSignature)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_release_without_a_signature_is_taken_on_its_checksum_list() {
+        let zip = "MisterDownloadManager-9.9.9-x64.zip";
+        let setup = "MisterDownloadManager-9.9.9-setup.exe";
+        let assets = |base: &str| -> Vec<(String, String)> {
+            ["SHA256SUMS.txt", zip, setup]
+                .iter()
+                .map(|n| (n.to_string(), format!("{base}/{n}")))
+                .collect()
+        };
+        let base = serve(vec![
+            ("SHA256SUMS.txt", "mdm-SHA256SUMS.txt"),
+            (zip, zip),
+            // Not what the list says it is.
+            (setup, "mdm-SHA256SUMS.txt"),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let net = crate::net(mdm_engine::Proxy::None);
+        fetch(&assets(&base), zip, dir.path(), &net, &Progress::default())
+            .await
+            .unwrap();
+        // The list's SHA-256 still decides: a file that doesn't match is refused.
+        let err = fetch(
+            &assets(&base),
+            setup,
+            dir.path(),
+            &net,
+            &Progress::default(),
+        )
+        .await;
+        assert!(matches!(err, Err(Error::BadChecksum)), "{err:?}");
     }
 
     #[test]

@@ -17,10 +17,10 @@ pub const REPO: &str = "https://github.com/anefzaoui/misterdownloadmanager";
 /// extension's popup and the repository's Sponsor button (.github/FUNDING.yml) point there too.
 pub const SPONSORS: &str = "https://github.com/sponsors/anefzaoui";
 pub(crate) const LATEST: &str =
-    "https://api.github.com/repos/anefzaoui/misterdownloadmanager/releases/latest";
+    "https://api.github.com/repos/Mostafa-Mo-Shawky/misterdownloadmanager/releases/latest";
 /// The repository on GitHub (`owner/name`): its release pages when GitHub's API refuses for its
 /// rate limit (#1337).
-const REPO_PATH: &str = "anefzaoui/misterdownloadmanager";
+const REPO_PATH: &str = "Mostafa-Mo-Shawky/misterdownloadmanager";
 /// The running version (`0.6.0-pre.1` between releases, `0.6.0` for one): mdm-version, from
 /// Cargo.toml's one line.
 pub const VERSION: &str = mdm_version::VERSION;
