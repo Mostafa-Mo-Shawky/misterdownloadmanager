@@ -23,6 +23,14 @@ pub struct GalleryAdd {
     pub name: String,
     pub limit: Option<u64>,
     pub start_now: bool,
+    /// gallery-dl options of its own (a profile's posts and reels, some stories).
+    pub options: Vec<String>,
+    /// The other downloads of the same pick (a group of highlights, some stories), each its
+    /// address, folder and name; empty for one gallery.
+    pub more: Vec<(url::Url, PathBuf, String, Vec<String>)>,
+    /// The browser's request the page came with (its cookies, Referer, User-Agent), kept with
+    /// each download in memory only; empty from Add URL.
+    pub context: mdm_ipc::Command,
 }
 
 pub struct GalleryDialog {
@@ -46,6 +54,13 @@ pub struct GalleryDialog {
     tool_wanted: u64,
     /// On a phone (galleryphone.rs): the dialog for how many files at most.
     phone_limit: Option<crate::phonekit::Dialog>,
+    /// A profile, stories or highlights page (`mdm_tools::social`): what to download of it.
+    social: Option<mdm_tools::social::Social>,
+    /// Which of the picks offered (`social_scopes`) is chosen.
+    scope: usize,
+    /// Some stories or highlights: their ids or places, as typed; empty: all of them.
+    items: String,
+    context: mdm_ipc::Command,
 }
 
 // The phone's Download a gallery page, built from phonekit's parts.
@@ -69,7 +84,62 @@ impl GalleryDialog {
             tool_seen: None,
             tool_wanted: 0,
             phone_limit: None,
+            social: mdm_tools::social::classify_str(page),
+            scope: 0,
+            items: String::new(),
+            context: mdm_ipc::Command::default(),
         }
+    }
+
+    /// The browser sent this page (its cookies and headers come with `context`).
+    pub fn with_context(mut self, context: mdm_ipc::Command) -> Self {
+        self.context = context;
+        self
+    }
+
+    fn social_scopes(&self) -> Vec<mdm_tools::social::Scope> {
+        self.social
+            .as_ref()
+            .map(mdm_tools::social::scopes_for)
+            .unwrap_or_default()
+    }
+
+    /// The downloads the social pick asks for: address, folder, name, options.
+    fn social_targets(
+        &self,
+        base: &std::path::Path,
+    ) -> Vec<(url::Url, PathBuf, String, Vec<String>)> {
+        use mdm_tools::social as soc;
+        let Some(s) = &self.social else {
+            return Vec::new();
+        };
+        let scopes = self.social_scopes();
+        let scope = scopes.get(self.scope).copied().unwrap_or(s.scope);
+        let items = soc::parse_items(&self.items);
+        let pick = match (scope, items.is_empty()) {
+            (soc::Scope::Profile, _) => soc::Pick::Profile,
+            (soc::Scope::Stories, true) => soc::Pick::Stories,
+            (soc::Scope::Stories, false) => soc::Pick::SomeStories(items),
+            (soc::Scope::Highlights, true) => soc::Pick::Highlights,
+            (soc::Scope::Highlights, false) => soc::Pick::SomeHighlights(items),
+        };
+        let pick = match (&s.item, scope == s.scope, self.items.trim().is_empty()) {
+            // The address names one story or highlight, and nothing else was typed.
+            (Some(_), true, true) => soc::default_pick(s),
+            _ => pick,
+        };
+        soc::targets(s, &pick)
+            .into_iter()
+            .filter_map(|t| {
+                let url = url::Url::parse(&t.url).ok()?;
+                let folder = soc::subfolder_path(base, t.subfolder.as_deref());
+                let name = match &t.subfolder {
+                    Some(sub) => format!("{} - {sub}", mdm_tools::gallery::name_of(&url)),
+                    None => mdm_tools::gallery::name_of(&url),
+                };
+                Some((url, folder, name, t.options))
+            })
+            .collect()
     }
 
     /// Each frame: gallery-dl as the shared status has it now (helperstatus.rs), taken when a
@@ -124,7 +194,9 @@ impl GalleryDialog {
                 "Download a gallery",
                 [
                     500.0,
-                    214.0 + crate::app::phone::phone_buttons_extra(ctx, 3),
+                    214.0
+                        + if self.social.is_some() { 62.0 } else { 0.0 }
+                        + crate::app::phone::phone_buttons_extra(ctx, 3),
                 ],
                 false,
                 winui::BG(),
@@ -147,13 +219,45 @@ impl GalleryDialog {
                 let Ok(page) = url::Url::parse(self.page.trim()) else {
                     return Outcome::Closed;
                 };
+                let limit = self.limit.trim().parse().ok().filter(|n| *n > 0);
+                if self.social.is_some() {
+                    let who = self
+                        .social
+                        .as_ref()
+                        .map(|s| {
+                            if s.user.is_empty() {
+                                s.site.name().to_owned()
+                            } else {
+                                format!("{} - {}", s.site.name(), s.user)
+                            }
+                        })
+                        .unwrap_or_default();
+                    let base = folder.join(mdm_engine::naming::sanitize(&who));
+                    let mut t = self.social_targets(&base).into_iter();
+                    if let Some((url, f, name, options)) = t.next() {
+                        return Outcome::Done(GalleryAdd {
+                            page: url,
+                            folder: f,
+                            name,
+                            limit,
+                            start_now: self.start_now.unwrap_or(true),
+                            options,
+                            more: t.collect(),
+                            context: self.context.clone(),
+                        });
+                    }
+                    return Outcome::Closed;
+                }
                 let name = mdm_tools::gallery::name_of(&page);
                 Outcome::Done(GalleryAdd {
                     folder: folder.join(&name),
                     name,
                     page,
-                    limit: self.limit.trim().parse().ok().filter(|n| *n > 0),
+                    limit,
                     start_now: self.start_now.unwrap_or(true),
+                    options: Vec::new(),
+                    more: Vec::new(),
+                    context: self.context.clone(),
                 })
             }
         }
@@ -408,6 +512,84 @@ impl GalleryDialog {
             "gallery-limit-hint",
         );
 
+        // A profile, its stories or highlights: what to download, and which of them.
+        let extra = if self.social.is_some() { 62.0 } else { 0.0 };
+        if self.social.is_some() {
+            use mdm_tools::social::Scope;
+            let scopes = self.social_scopes();
+            let labels: Vec<String> = scopes
+                .iter()
+                .map(|s| {
+                    match s {
+                        // i18n: in Download a gallery, for a profile's page: all of the profile
+                        Scope::Profile => crate::i18n::t("Full profile (posts, reels, galleries)"),
+                        // i18n: in Download a gallery, for a profile's page: its stories
+                        Scope::Stories => crate::i18n::t("Stories"),
+                        // i18n: in Download a gallery, for a profile's page: its highlights
+                        Scope::Highlights => crate::i18n::t("Highlights"),
+                    }
+                    .to_owned()
+                })
+                .collect();
+            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let pick_label = crate::i18n::t(
+                // i18n: label before the choice of what to download of a profile
+                "Download",
+            );
+            winui::fit(
+                ui,
+                &p,
+                o.x + 11.0,
+                o.y + 178.0,
+                pick_label,
+                winui::TEXT(),
+                o.x + bx - 5.0,
+                "gallery-pick-label",
+            );
+            if let Some(i) = winui::combo_light(
+                ui,
+                r(o, bx, 165.0, 250.0, 21.0),
+                &refs,
+                self.scope.min(refs.len().saturating_sub(1)),
+                true,
+                "gallery-pick",
+            ) {
+                self.scope = i;
+            }
+            let chosen = scopes.get(self.scope).copied().unwrap_or(Scope::Profile);
+            if chosen != Scope::Profile {
+                winui::fit(
+                    ui,
+                    &p,
+                    o.x + 11.0,
+                    o.y + 209.0,
+                    // i18n: label before the box naming some stories or highlights
+                    crate::i18n::t("Only these"),
+                    winui::TEXT(),
+                    o.x + bx - 5.0,
+                    "gallery-only-label",
+                );
+                winui::edit(
+                    ui,
+                    r(o, bx, 196.0, 200.0, 21.0),
+                    &mut self.items,
+                    true,
+                    false,
+                );
+                winui::fit(
+                    ui,
+                    &p,
+                    o.x + bx + 208.0,
+                    o.y + 209.0,
+                    // i18n: in Download a gallery, after the "Only these" box
+                    crate::i18n::t("IDs or places (1, 3, 5-7). Empty: all."),
+                    winui::MUTED(),
+                    o.x + 489.0,
+                    "gallery-only-hint",
+                );
+            }
+        }
+
         // The bottom row, each button as wide as its label in this language (#192): Helpers at the
         // left, as wide as the room before Download Now allows.
         let [now_at, later_at, cancel_at] = winui::buttons_to_right(
@@ -427,15 +609,16 @@ impl GalleryDialog {
             now_at.0 - 8.0 - 11.0,
         )[0];
         // A phone: big buttons across the window, Download Now first.
+        let by = 182.0 + extra;
         let [now_r, later_r, cancel_r, helpers_r] = if crate::app::phone::active(ui.ctx()) {
-            let (b, _) = crate::app::phone::button_rects(o, 182.0, 500.0, 4, true);
+            let (b, _) = crate::app::phone::button_rects(o, by, 500.0, 4, true);
             [b[0], b[1], b[2], b[3]]
         } else {
             [
-                r(o, now_at.0, 182.0, now_at.1, 21.0),
-                r(o, later_at.0, 182.0, later_at.1, 21.0),
-                r(o, cancel_at.0, 182.0, cancel_at.1, 21.0),
-                r(o, helpers_at.0, 182.0, helpers_at.1, 21.0),
+                r(o, now_at.0, by, now_at.1, 21.0),
+                r(o, later_at.0, by, later_at.1, 21.0),
+                r(o, cancel_at.0, by, cancel_at.1, 21.0),
+                r(o, helpers_at.0, by, helpers_at.1, 21.0),
             ]
         };
         if winui::button(ui, helpers_r, "Helpers...", ButtonKind::Normal, false, None).clicked()

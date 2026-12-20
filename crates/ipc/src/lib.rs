@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod aria2;
+pub mod batch;
 pub mod browsers;
 pub mod capture;
 pub mod extension;
@@ -228,6 +229,11 @@ pub struct Command {
     /// share it, pause, resume…), answered with an [`api::RecentActAnswer`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recent_act: Option<RecentAct>,
+    /// A batch of media (grok-pilot's Point & Collect, a script, the browser host): many
+    /// addresses with one quality, format, codec, save folder and optional subfolder
+    /// ([`batch::BatchAsk`]). Answered with what was added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<batch::BatchAsk>,
 }
 
 /// The browser popup's list of downloads ([`Command::recent`], #1496): which ones, and the file
@@ -441,6 +447,7 @@ impl Command {
             // An add's expected checksum is read before it is added: a bad one is answered,
             // not dropped while the add goes on.
             || (self.url.is_some() && self.checksum.is_some())
+            || self.batch.is_some()
     }
 }
 

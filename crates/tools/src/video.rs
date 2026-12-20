@@ -4655,6 +4655,8 @@ impl VideoJob {
     ) -> Result<VideoJob, ProcError> {
         proc::safe(url)?;
         let preloaded = preloaded.filter(|p| p.selector == selector);
+        // TikTok: the copy without its watermark first (mdm_tools::prefs).
+        let selector = &crate::prefs::without_watermarked(url, selector);
         // A full path: yt-dlp runs in a folder of its own (#834).
         let folder = crate::workdir::absolute(dir);
         // Every file of the video within the path limits (#1102), or the download says so now:

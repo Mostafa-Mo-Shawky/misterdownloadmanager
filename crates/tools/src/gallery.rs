@@ -320,6 +320,36 @@ pub struct Ask {
     pub limit: Option<u64>,
     /// Bytes/s, for each file.
     pub rate: Option<u64>,
+    /// gallery-dl options of this download's own (`-o name=value`): a profile's posts and
+    /// reels together, some stories or highlights ([`crate::social`]). Only `-o` and a plain
+    /// `name=value` are passed on ([`own_options`]).
+    pub options: Vec<String>,
+}
+
+/// The options of `options` that may go to gallery-dl: each `-o` followed by `name=value`,
+/// the name letters, digits, `.`, `-`, `_`, the value without line breaks. Anything else (an
+/// `--exec`, a config file) is left out.
+pub fn own_options(options: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut it = options.iter();
+    while let Some(a) = it.next() {
+        if a != "-o" {
+            continue;
+        }
+        let Some(v) = it.next() else { break };
+        let Some((name, _)) = v.split_once('=') else {
+            continue;
+        };
+        let name_ok = !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+        if name_ok && !v.contains(['\r', '\n', '\0']) {
+            out.push("-o".to_owned());
+            out.push(v.clone());
+        }
+    }
+    out
 }
 
 /// Paths kept of the files saved (to mark them as downloaded from the web at the end); a
@@ -590,6 +620,7 @@ impl GalleryJob {
         if let Some(r) = ask.rate.filter(|r| *r > 0) {
             ours.extend(["--limit-rate".into(), r.to_string()]);
         }
+        ours.extend(own_options(&ask.options));
         // The browser's cookies and User-Agent (gallery-dl has no Referer option: left out).
         let (theirs, cookies) = browser.args(url)?;
         let theirs = browser_args(theirs, Accepts::of(&tool.version));
@@ -1241,6 +1272,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let ask = Ask {
+                options: Vec::new(),
                 limit: None,
                 rate: None,
             };

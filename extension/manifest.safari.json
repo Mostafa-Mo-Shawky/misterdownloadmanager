@@ -17,6 +17,7 @@
     ],
     "background": {
         "scripts": [
+            "popup-smart.js",
             "background.js"
         ],
         "persistent": false
@@ -35,6 +36,7 @@
                 "<all_urls>"
             ],
             "js": [
+                "popup-smart.js",
                 "video.js"
             ],
             "all_frames": true,

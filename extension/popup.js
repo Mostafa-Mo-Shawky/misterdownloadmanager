@@ -624,10 +624,10 @@ $("images-send").addEventListener("click", async () => {
 
 // ---- Settings ---------------------------------------------------------------------------------
 
-// Hide the download button over videos while the page is in full screen (#670), off as installed.
+// Hide the download button over videos while the page is in full screen (#670), on as installed.
 const hideFullscreen = $("video-hide-fullscreen");
 $("video-hide-fullscreen-row").title = t("popup_video_hide_fullscreen_title");
-ext.storage.local.get({ hideVideoFullscreen: false })
+ext.storage.local.get({ hideVideoFullscreen: true })
   .then((v) => (hideFullscreen.checked = Boolean(v.hideVideoFullscreen)))
   .catch(() => {});
 hideFullscreen.addEventListener("change", () =>
@@ -788,3 +788,396 @@ $("remote-pair").addEventListener("click", async () => {
 });
 
 show();
+
+// ---- the smart panel: social profiles, playlists, videos, detected streams, the batch ----------
+
+const Smart = globalThis.MdmSmart;
+const smartStore = ext.storage.session || ext.storage.local;
+let smartTab = null;
+let smartInfo = null;
+let smartQueue = [];
+
+function smartSay(key, bad = false) {
+  const el = $("smart-said");
+  el.textContent = t(key);
+  el.classList.toggle("bad", bad);
+  el.hidden = false;
+}
+
+async function smartSaveQueue() {
+  await smartStore.set({ smartQueue }).catch(() => {});
+}
+
+function smartHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function smartQueueAdd(url, title, kind) {
+  if (!/^https?:\/\//i.test(url || "")) return false;
+  if (smartQueue.some((x) => x.url === url)) return false;
+  smartQueue.push({ url, title: title || smartHost(url), kind: kind || "page" });
+  smartSaveQueue();
+  smartDrawQueue();
+  return true;
+}
+
+function smartDrawQueue() {
+  const list = $("smart-batch-list");
+  list.textContent = "";
+  for (const it of smartQueue) {
+    const li = document.createElement("li");
+    li.className = "smart-item";
+    const tag = document.createElement("span");
+    tag.className = "smart-tag";
+    tag.textContent = it.kind === "social" ? t("popup_smart_social").split(" ")[0] : it.kind === "playlist" ? "Playlist" : it.kind === "stream" ? "Stream" : it.kind === "video" ? "Video" : smartHost(it.url);
+    const name = document.createElement("span");
+    name.className = "smart-item-name";
+    name.dir = "auto";
+    name.textContent = it.title || it.url;
+    name.title = it.url;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "icon-btn smart-rm";
+    rm.textContent = "×";
+    rm.setAttribute("aria-label", `${t("popup_smart_remove")}: ${it.title || it.url}`);
+    rm.addEventListener("click", () => {
+      smartQueue = smartQueue.filter((x) => x.url !== it.url);
+      smartSaveQueue();
+      smartDrawQueue();
+    });
+    li.append(tag, name, rm);
+    list.append(li);
+  }
+  const n = smartQueue.length;
+  $("smart-batch-count").textContent = n ? String(n) : "";
+  $("smart-batch-count").hidden = !n;
+  $("smart-batch-empty").hidden = Boolean(n);
+  $("smart-batch-opts").hidden = !n;
+  $("smart-batch-actions").hidden = !n;
+}
+
+function smartModes(c) {
+  const box = $("smart-modes");
+  box.textContent = "";
+  const label = { profile: "popup_smart_profile", stories: "popup_smart_stories", highlights: "popup_smart_highlights" };
+  for (const mode of c.modes) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "smart-seg-btn";
+    b.setAttribute("role", "radio");
+    b.dataset.mode = mode;
+    b.setAttribute("aria-checked", String(mode === c.scope));
+    b.textContent = t(label[mode]);
+    b.addEventListener("click", () => {
+      for (const x of box.children) x.setAttribute("aria-checked", String(x === b));
+      smartDest();
+    });
+    box.append(b);
+  }
+}
+
+function smartMode() {
+  const on = $("smart-modes").querySelector('[aria-checked="true"]');
+  return on ? on.dataset.mode : undefined;
+}
+
+// Where a social download lands: the subfolder, else the account's folder.
+function smartDest() {
+  const c = smartInfo && smartInfo.smart;
+  const el = $("smart-dest");
+  if (!c || c.kind !== "social") {
+    el.hidden = true;
+    return;
+  }
+  const sub = $("smart-subfolder").value.trim();
+  const who = c.user ? (c.user.startsWith("r/") ? c.user : `@${c.user}`) : c.site;
+  el.textContent = `→ ${sub || who}${c.site === "Instagram" && smartMode() !== "profile" && !sub ? ` / ${smartMode() === "stories" ? "Stories" : "Highlights"}` : ""}`;
+  el.dir = "auto";
+  el.hidden = false;
+}
+
+function smartDrawStreams() {
+  const media = (smartInfo && smartInfo.media) || [];
+  const list = $("smart-streams-list");
+  list.textContent = "";
+  for (const m of media) {
+    const li = document.createElement("li");
+    li.className = "smart-item smart-stream";
+    const tag = document.createElement("span");
+    tag.className = "smart-tag";
+    tag.textContent = m.kind === "hls" ? "HLS" : m.kind === "dash" ? "DASH" : (m.kind || "file").toUpperCase();
+    const name = document.createElement("span");
+    name.className = "smart-item-name";
+    name.dir = "auto";
+    const h = m.heights && m.heights.length ? ` · ${m.heights[0]}p` : "";
+    name.textContent = (m.name || smartInfo.title || m.url) + h;
+    name.title = m.url;
+    li.append(tag, name);
+    if (m.drm) {
+      const d = document.createElement("span");
+      d.className = "sub";
+      d.textContent = t("popup_smart_drm");
+      li.append(d);
+    } else {
+      const mk = (key, cls, fn) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `btn ${cls}`;
+        b.textContent = t(key);
+        b.addEventListener("click", fn);
+        return b;
+      };
+      li.append(
+        mk("popup_smart_add_batch", "subtle", () => {
+          if (smartQueueAdd(m.url, name.textContent, "stream")) smartSay("popup_smart_added");
+        }),
+        mk("popup_smart_later", "", async () => {
+          const r = await ask({ type: "smart-media", tab: smartTab.id, url: m.url, later: true });
+          smartSay(r.ok ? "popup_smart_sent" : "popup_smart_failed", !r.ok);
+        }),
+        mk("popup_smart_download", "accent", async () => {
+          const r = await ask({ type: "smart-media", tab: smartTab.id, url: m.url });
+          smartSay(r.ok ? "popup_smart_sent" : "popup_smart_failed", !r.ok);
+        }),
+      );
+    }
+    list.append(li);
+  }
+  $("smart-streams").hidden = !media.length;
+}
+
+async function smartSend(batch) {
+  if (Smart.smartFolder($("smart-subfolder").value) === null || Smart.smartFolder($("smart-batch-subfolder").value) === null) {
+    smartSay("popup_smart_bad_folder", true);
+    return;
+  }
+  const r = await ask({ type: "smart-batch", tab: smartTab && smartTab.id, batch });
+  smartSay(r.ok ? "popup_smart_sent" : "popup_smart_failed", !r.ok);
+  return r;
+}
+
+function smartOptions(later) {
+  return { quality: $("smart-quality").value, format: $("smart-format").value, subfolder: $("smart-subfolder").value, later };
+}
+
+function smartBatchFor(later) {
+  const c = smartInfo.smart;
+  if (c.kind === "social") return Smart.smartSocialBatch(c, { mode: smartMode(), limit: $("smart-limit").value, subfolder: $("smart-subfolder").value, later });
+  if (c.kind === "playlist") {
+    const range = $("smart-range").value;
+    if (Smart.smartRange(range) === null) {
+      smartSay("popup_smart_bad_range", true);
+      return null;
+    }
+    return Smart.smartPlaylistBatch(c, { ...smartOptions(later), range, numbered: $("smart-numbered").checked });
+  }
+  return Smart.smartVideoBatch(c.url || smartInfo.url, smartOptions(later));
+}
+
+async function smartStart() {
+  if (!Smart) return;
+  smartTab = await currentTab();
+  const saved = await smartStore.get({ smartQueue: [] }).catch(() => ({ smartQueue: [] }));
+  smartQueue = Array.isArray(saved.smartQueue) ? saved.smartQueue : [];
+  smartDrawQueue();
+  if (!smartTab || !/^https?:/i.test(smartTab.url || "")) {
+    $("smart-batch-add").disabled = true;
+    return;
+  }
+  smartInfo = await ask({ type: "smart-context", tab: smartTab.id });
+  if (!smartInfo || !smartInfo.ok) smartInfo = { url: smartTab.url, title: smartTab.title, smart: Smart.smartClassify(smartTab.url), media: [] };
+  const c = smartInfo.smart || { kind: "none" };
+  $("smart-session").hidden = !smartInfo.session;
+  smartDrawStreams();
+  await scanRun();
+  if (!["social", "playlist", "video"].includes(c.kind)) return;
+  $("smart").hidden = false;
+  const title = $("smart-title");
+  const sub = $("smart-sub");
+  const badge = $("smart-kind");
+  if (c.kind === "social") {
+    title.textContent = c.user ? (c.user.startsWith("r/") || c.site === "Reddit" ? c.user : `@${c.user}`) : c.site;
+    sub.textContent = `${c.site} · ${smartHost(c.url)}`;
+    badge.textContent = t("popup_smart_social");
+    $("smart-avatar").textContent = (c.user || c.site).replace(/^r\//, "").slice(0, 1).toUpperCase();
+    smartModes(c);
+    $("smart-modes").hidden = c.modes.length < 2;
+    $("smart-limit-row").hidden = false;
+    $("smart-add").hidden = true;
+    $("smart-now").textContent = t("popup_smart_now");
+  } else if (c.kind === "playlist") {
+    title.textContent = smartInfo.title || c.list;
+    sub.textContent = c.inVideo ? t("popup_smart_in_playlist") : `YouTube · ${c.list}`;
+    badge.textContent = "Playlist";
+    $("smart-avatar").textContent = "≡";
+    $("smart-quality-row").hidden = false;
+    $("smart-playlist-row").hidden = false;
+    $("smart-now").textContent = t("popup_smart_playlist_dl");
+  } else {
+    title.textContent = smartInfo.title || smartHost(c.url);
+    sub.textContent = `${c.site} · ${smartHost(c.url)}`;
+    badge.textContent = t("popup_smart_video");
+    $("smart-avatar").textContent = "▶";
+    $("smart-quality-row").hidden = false;
+    $("smart-tiktok").hidden = !c.tiktok;
+    $("smart-now").textContent = t("popup_smart_download");
+  }
+  smartDest();
+  // In front of the user: the smart panel's tab, unless the popup was opened on a tab of its own.
+  if (!query.has("tab") && !query.has("page")) selectTab("page");
+}
+
+$("smart-subfolder").addEventListener("input", smartDest);
+$("smart-now").addEventListener("click", () => {
+  const b = smartBatchFor(false);
+  if (b) smartSend(b);
+});
+$("smart-later").addEventListener("click", () => {
+  const b = smartBatchFor(true);
+  if (b) smartSend(b);
+});
+$("smart-add").addEventListener("click", () => {
+  const c = smartInfo.smart;
+  const url = c.kind === "playlist" ? c.url : smartInfo.url;
+  if (smartQueueAdd(url, $("smart-title").textContent, c.kind)) smartSay("popup_smart_added");
+});
+$("smart-batch-add").addEventListener("click", () => {
+  if (!smartInfo && smartTab) smartInfo = { url: smartTab.url, title: smartTab.title, smart: Smart.smartClassify(smartTab.url) };
+  if (!smartInfo) return;
+  const c = smartInfo.smart || {};
+  if (smartQueueAdd(c.kind === "playlist" ? c.url : smartInfo.url, smartInfo.title, c.kind)) smartSay("popup_smart_added");
+});
+async function smartSendQueue(later) {
+  if (Smart.smartFolder($("smart-batch-subfolder").value) === null) {
+    smartSay("popup_smart_bad_folder", true);
+    return;
+  }
+  const batch = Smart.smartQueueBatch(smartQueue, {
+    quality: $("smart-batch-quality").value,
+    format: $("smart-batch-format").value,
+    subfolder: $("smart-batch-subfolder").value,
+    later,
+  });
+  const r = await ask({ type: "smart-batch", tab: smartTab && smartTab.id, batch });
+  smartSay(r.ok ? "popup_smart_sent" : "popup_smart_failed", !r.ok);
+  if (r.ok) {
+    smartQueue = [];
+    await smartSaveQueue();
+    smartDrawQueue();
+  }
+}
+$("smart-batch-send").addEventListener("click", () => smartSendQueue(false));
+$("smart-batch-later").addEventListener("click", () => smartSendQueue(true));
+$("smart-batch-clear").addEventListener("click", () => {
+  smartQueue = [];
+  smartSaveQueue();
+  smartDrawQueue();
+});
+
+smartStart();
+
+// ---- the full page scan ------------------------------------------------------------------------
+
+let scanItems = [];
+
+function scanName(x) {
+  if (x.name) return x.name;
+  try {
+    const p = new URL(x.url).pathname.split("/").filter(Boolean).pop();
+    return p ? decodeURIComponent(p) : smartHost(x.url);
+  } catch {
+    return x.url;
+  }
+}
+
+function scanTag(x) {
+  if (x.kind === "stream") return x.stream === "dash" ? "DASH" : "HLS";
+  return { video: "Video", audio: "Audio", embed: "Embed", link: "File", image: "Image" }[x.kind] || "File";
+}
+
+async function scanDownload(x, later) {
+  let r;
+  if (x.sniffed) r = await ask({ type: "smart-media", tab: smartTab.id, url: x.url, ...(later ? { later: true } : {}) });
+  else if ((x.kind === "link" || x.kind === "image") && !later) r = await ask({ type: "smart-file", tab: smartTab.id, url: x.url });
+  else if (x.kind === "embed") r = await ask({ type: "smart-batch", tab: smartTab.id, batch: { items: [x.url], ...(later ? { later: true } : {}) } });
+  else {
+    const batch = { items: [x.url], ...(later ? { later: true } : {}) };
+    r = await ask({ type: "smart-batch", tab: smartTab.id, batch });
+  }
+  smartSay(r && r.ok ? "popup_smart_sent" : "popup_smart_failed", !(r && r.ok));
+}
+
+function scanDraw(res) {
+  scanItems = (res && res.items) || [];
+  $("scan").hidden = false;
+  $("scan-count").textContent = scanItems.length ? String(scanItems.length) : "";
+  $("scan-count").hidden = !scanItems.length;
+  const counts = $("scan-counts");
+  counts.textContent = "";
+  const label = { stream: "Streams", video: "Videos", audio: "Audio", embed: "Embeds", link: "Files", image: "Images" };
+  for (const [k, n] of Object.entries((res && res.counts) || {})) {
+    const c = document.createElement("span");
+    c.className = "scan-count";
+    c.textContent = `${label[k] || k} · ${n}`;
+    counts.append(c);
+  }
+  const list = $("scan-list");
+  list.textContent = "";
+  for (const x of scanItems) {
+    const li = document.createElement("li");
+    li.className = "smart-item scan-item";
+    const tag = document.createElement("span");
+    tag.className = "smart-tag";
+    tag.textContent = scanTag(x);
+    const name = document.createElement("span");
+    name.className = "smart-item-name";
+    name.dir = "auto";
+    name.textContent = scanName(x);
+    name.title = x.url;
+    li.append(tag, name);
+    if (x.drm) {
+      const d = document.createElement("span");
+      d.className = "sub";
+      d.textContent = t("popup_smart_drm");
+      li.append(d);
+    } else {
+      const acts = document.createElement("span");
+      acts.className = "scan-acts";
+      const mk = (key, cls, fn) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `btn ${cls}`;
+        b.textContent = t(key);
+        b.addEventListener("click", fn);
+        return b;
+      };
+      acts.append(
+        mk("popup_smart_add_batch", "subtle", () => {
+          if (smartQueueAdd(x.url, scanName(x), x.kind === "stream" ? "stream" : x.kind === "embed" || x.kind === "video" ? "video" : "page")) smartSay("popup_smart_added");
+        }),
+        mk("popup_smart_download", "accent", () => scanDownload(x, false)),
+      );
+      li.append(acts);
+    }
+    list.append(li);
+  }
+  $("scan-none").hidden = Boolean(scanItems.length);
+  $("scan-all").hidden = !scanItems.some((x) => !x.drm);
+}
+
+async function scanRun() {
+  if (!smartTab || !/^https?:/i.test(smartTab.url || "")) return;
+  const res = await ask({ type: "smart-scan", tab: smartTab.id });
+  scanDraw(res && res.ok ? res : { items: [], counts: {} });
+}
+
+$("scan-again").addEventListener("click", scanRun);
+$("scan-all").addEventListener("click", () => {
+  let n = 0;
+  for (const x of scanItems) if (!x.drm && smartQueueAdd(x.url, scanName(x), x.kind === "stream" ? "stream" : "page")) n++;
+  if (n) smartSay("popup_smart_added");
+});

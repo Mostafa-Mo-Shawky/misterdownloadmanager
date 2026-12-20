@@ -79,6 +79,116 @@
     <!-- This page: what the tab offers, and how MDM treats its site. -->
     <section id="panel-page" class="panel page" role="tabpanel" aria-labelledby="tab-page" hidden>
       <div class="scroll">
+        <!-- The smart panel: a social profile, its stories or highlights; a YouTube playlist; a
+             video page; the tab's detected streams; and the collect queue (batch). -->
+        <section id="smart" class="card smart" aria-labelledby="smart-title" hidden>
+          <div class="smart-head">
+            <span id="smart-avatar" class="smart-avatar" aria-hidden="true"></span>
+            <span class="smart-id">
+              <span id="smart-title" class="smart-title" dir="auto"></span>
+              <span id="smart-sub" class="sub" dir="auto"></span>
+            </span>
+            <span id="smart-kind" class="smart-badge"></span>
+          </div>
+          <div id="smart-modes" class="smart-seg" role="radiogroup" hidden></div>
+          <div id="smart-quality-row" class="smart-grid" hidden>
+            <label class="smart-field"><span data-i18n="popup_smart_quality"></span>
+              <select id="smart-quality" class="field">
+                <option value="best" data-i18n="popup_smart_best"></option>
+                <option value="1080p">1080p</option>
+                <option value="720p">720p</option>
+                <option value="audio" data-i18n="popup_smart_audio"></option>
+              </select>
+            </label>
+            <label class="smart-field"><span data-i18n="popup_smart_format"></span>
+              <select id="smart-format" class="field">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="m4a">MP3/M4A</option>
+              </select>
+            </label>
+          </div>
+          <p id="smart-tiktok" class="sub smart-note" data-i18n="popup_smart_tiktok" hidden></p>
+          <div id="smart-playlist-row" class="smart-grid" hidden>
+            <label class="smart-field"><span data-i18n="popup_smart_range"></span>
+              <input id="smart-range" class="field" type="text" inputmode="numeric" dir="ltr" placeholder="1-10" autocomplete="off">
+            </label>
+            <label class="toggle-row smart-check">
+              <span class="toggle-text" data-i18n="popup_smart_numbered"></span>
+              <input id="smart-numbered" type="checkbox" class="toggle" role="switch" checked>
+            </label>
+          </div>
+          <div class="smart-grid">
+            <label id="smart-limit-row" class="smart-field" hidden><span data-i18n="popup_smart_limit"></span>
+              <input id="smart-limit" class="field" type="number" min="1" step="1" inputmode="numeric" dir="ltr" placeholder="∞">
+            </label>
+            <label class="smart-field"><span data-i18n="popup_smart_subfolder"></span>
+              <input id="smart-subfolder" class="field" type="text" dir="auto" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+          <p id="smart-dest" class="sub smart-note" dir="auto" hidden></p>
+          <div class="smart-actions">
+            <button id="smart-add" type="button" class="btn" data-i18n="popup_smart_add_batch"></button>
+            <span class="smart-spacer"></span>
+            <button id="smart-later" type="button" class="btn" data-i18n="popup_smart_later"></button>
+            <button id="smart-now" type="button" class="btn accent"></button>
+          </div>
+        </section>
+        <section id="smart-streams" class="media smart-streams" aria-labelledby="smart-streams-title" hidden>
+          <h2 id="smart-streams-title" data-i18n="popup_smart_streams"></h2>
+          <ul id="smart-streams-list" class="smart-list"></ul>
+        </section>
+        <section id="smart-batch" class="card smart smart-batch" aria-labelledby="smart-batch-title">
+          <div class="smart-head">
+            <span id="smart-batch-title" class="smart-title" data-i18n="popup_smart_batch"></span>
+            <span id="smart-batch-count" class="pill quiet" hidden></span>
+            <span class="smart-spacer"></span>
+            <button id="smart-batch-add" type="button" class="btn subtle" data-i18n="popup_smart_add_page"></button>
+          </div>
+          <ul id="smart-batch-list" class="smart-list"></ul>
+          <p id="smart-batch-empty" class="note" data-i18n="popup_smart_empty" hidden></p>
+          <div id="smart-batch-opts" class="smart-grid" hidden>
+            <label class="smart-field"><span data-i18n="popup_smart_quality"></span>
+              <select id="smart-batch-quality" class="field">
+                <option value="best" data-i18n="popup_smart_best"></option>
+                <option value="1080p">1080p</option>
+                <option value="720p">720p</option>
+                <option value="audio" data-i18n="popup_smart_audio"></option>
+              </select>
+            </label>
+            <label class="smart-field"><span data-i18n="popup_smart_format"></span>
+              <select id="smart-batch-format" class="field">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="m4a">MP3/M4A</option>
+              </select>
+            </label>
+            <label class="smart-field"><span data-i18n="popup_smart_subfolder"></span>
+              <input id="smart-batch-subfolder" class="field" type="text" dir="auto" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+          <div id="smart-batch-actions" class="smart-actions" hidden>
+            <button id="smart-batch-clear" type="button" class="btn subtle" data-i18n="popup_smart_clear"></button>
+            <span class="smart-spacer"></span>
+            <button id="smart-batch-later" type="button" class="btn" data-i18n="popup_smart_later"></button>
+            <button id="smart-batch-send" type="button" class="btn accent" data-i18n="popup_smart_send_batch"></button>
+          </div>
+        </section>
+        <!-- The full page scan: sniffed streams and media, players, embeds, file links, pictures. -->
+        <section id="scan" class="card smart scan" aria-labelledby="scan-title" hidden>
+          <div class="smart-head">
+            <span id="scan-title" class="smart-title" data-i18n="popup_scan_title"></span>
+            <span id="scan-count" class="pill quiet" hidden></span>
+            <span class="smart-spacer"></span>
+            <button id="scan-again" type="button" class="btn subtle" data-i18n="popup_scan_again"></button>
+          </div>
+          <div id="scan-counts" class="scan-counts"></div>
+          <ul id="scan-list" class="smart-list scan-list"></ul>
+          <p id="scan-none" class="note" data-i18n="popup_scan_none" hidden></p>
+          <div class="smart-actions"><span class="smart-spacer"></span><button id="scan-all" type="button" class="btn" data-i18n="popup_scan_all"></button></div>
+        </section>
+        <p id="smart-session" class="sub smart-session" hidden><span class="smart-lock" aria-hidden="true">🔒</span><span data-i18n="popup_smart_cookies"></span></p>
+        <p id="smart-said" class="note" role="status" hidden></p>
         <p id="page-none" class="note" data-i18n="popup_page_none" hidden></p>
         <div id="site-box" class="card" hidden>
           <label class="toggle-row" id="exclude-row">
@@ -200,6 +310,7 @@
     </div>
   </dialog>
 
+  <script src="popup-smart.js"></script>
   <script src="popup-ui.js"></script>
   <script src="popup-downloads.js"></script>
   <script src="popup.js"></script>

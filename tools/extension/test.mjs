@@ -15,6 +15,7 @@ import { checkCompat, findUnguarded, MIN as COMPAT_MIN } from "./compat.mjs";
 const readText = (url) => readFileSync(url instanceof URL ? url : new URL(url, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 const code = readText("../../extension/background.js");
+const smartCode = readText("../../extension/popup-smart.js");
 const DEFAULT_TYPES = "3GP 7Z AAC EXE ISO MP3 MP4 MSI PDF R0* RAR ZIP";
 const enMessages = JSON.parse(readText("../../extension/_locales/en/messages.json"));
 
@@ -390,6 +391,7 @@ function load(api, firefox, extra = {}) {
   if (firefox) ctx.browser = api;
   else ctx.chrome = api;
   Object.assign(ctx, extra);
+  vm.runInNewContext(smartCode, ctx); // popup-smart.js, as the manifests and importScripts load it
   vm.runInNewContext(code, ctx);
   // Its globals (the functions it declares), for the tests of its parts (#1092: called as they are).
   return ctx;
@@ -677,7 +679,7 @@ const ok = (what) => {
   await settle();
   assert.ok(calls.some((c) => c[0] === "openTab" && c[1].endsWith("#not-installed")));
   const items = calls.filter((c) => c[0] === "menu-item").map((c) => c[1].id);
-  assert.deepEqual(items, ["mdm-link", "mdm-selected", "mdm-all"]);
+  assert.deepEqual(items, ["mdm-link", "mdm-selected", "mdm-all", "mdm-social"]);
   ok("installed without the app: the help page, the menus");
 }
 
@@ -3658,9 +3660,9 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
   };
 }
 {
-  // Off, as installed: the button shows in full screen once the pointer moves, and entering full
-  // screen leaves it out of the way until then.
-  const b = videoButton();
+  // Off, when the user chose it (on as installed): the button shows in full screen once the
+  // pointer moves, and entering full screen leaves it out of the way until then.
+  const b = videoButton({ stored: { hideVideoFullscreen: false } });
   b.setFullscreen(true);
   await b.move();
   assert.equal(b.display(), "block", "off: the button shows in full screen");
@@ -3741,7 +3743,7 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
 {
   // The setting changed while the video was already in full screen: it hides at once, and comes
   // back at once when turned off again, without waiting for the page to leave full screen.
-  const b = videoButton();
+  const b = videoButton({ stored: { hideVideoFullscreen: false } });
   b.setFullscreen(true);
   await b.move();
   assert.equal(b.display(), "block", "off in full screen: the button shows");
@@ -4966,7 +4968,7 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
     const show = fn("show");
     const tick = fn("tick");
     assert.ok(show.includes("if (!showMiniplayer && inMiniplayer(v)) return hide(true);") && tick.includes("if (!showMiniplayer && inMiniplayer(video)) return hide(true);"), "hidden over it unless the switch is on");
-    assert.ok(readText("../../extension/video.js").includes("ext.storage.local.get({ hideVideoFullscreen: false, videoMiniplayer: false })"), "off by default");
+    assert.ok(readText("../../extension/video.js").includes("ext.storage.local.get({ hideVideoFullscreen: true, videoMiniplayer: false })"), "on by default");
     ok("video.js: no button over YouTube's miniplayer unless the popup says so (#2652)");
   }
   // #1735: the menu's filters. What it lists (both kinds, the sound only), its file types and
@@ -8456,6 +8458,141 @@ const until = async (what, ms, check) => {
   offset = 0;
   ok("Chrome 109: a native port keeps the worker up while a download is handed over, and only then");
 }
+
+// The popup's smart panel: URL classification, the batch requests it builds, and the
+// background's handling of them (the tab's cookies attached, the page's quick action).
+{
+  const sctx = { URL, URLSearchParams };
+  vm.runInNewContext(smartCode, sctx);
+  const S = sctx.MdmSmart;
+  const kind = (u) => S.smartClassify(u).kind;
+  assert.equal(kind("https://www.instagram.com/cairo.studio/"), "social");
+  assert.equal(kind("https://www.instagram.com/stories/cairo.studio/"), "social");
+  assert.equal(kind("https://www.instagram.com/cairo.studio/highlights/"), "social");
+  assert.equal(kind("https://www.instagram.com/p/Cxyz/"), "video");
+  assert.equal(kind("https://www.tiktok.com/@cairo"), "social");
+  assert.equal(kind("https://x.com/cairo/highlights"), "social");
+  assert.equal(kind("https://www.reddit.com/r/pics/"), "social");
+  assert.equal(kind("https://www.youtube.com/playlist?list=PLabc123"), "playlist");
+  assert.equal(kind("https://www.youtube.com/watch?v=abc1234&list=PLabc123"), "playlist");
+  assert.equal(kind("https://www.youtube.com/watch?v=abc1234"), "video");
+  assert.equal(kind("https://youtu.be/abc1234"), "video");
+  assert.equal(kind("https://www.tiktok.com/@cairo/video/7300000000000000001"), "video");
+  assert.equal(kind("https://vimeo.com/76979871"), "video");
+  assert.equal(kind("https://example.com/page"), "page");
+  assert.equal(kind("chrome://settings"), "none");
+  const ig = S.smartClassify("https://www.instagram.com/cairo.studio/");
+  assert.deepEqual([...ig.modes], ["profile", "stories", "highlights"]);
+  assert.deepEqual([...S.smartClassify("https://www.instagram.com/stories/cairo.studio/").modes], ["stories", "profile", "highlights"]);
+  assert.deepEqual([...S.smartClassify("https://x.com/cairo").modes], ["profile", "highlights"]);
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(plain(S.smartSocialBatch(ig, { mode: "stories", limit: "25", later: true })), {
+    items: ["https://www.instagram.com/stories/cairo.studio/"],
+    limit: 25,
+    later: true,
+  });
+  assert.deepEqual(plain(S.smartSocialBatch(ig, { mode: "highlights" })), { items: ["https://www.instagram.com/cairo.studio/highlights/"] });
+  assert.deepEqual(plain(S.smartSocialBatch(ig, { mode: "profile", subfolder: "Cairo" })), { items: ["https://www.instagram.com/cairo.studio/"], subfolder: "Cairo" });
+  const pl = S.smartClassify("https://www.youtube.com/watch?v=abc1234&list=PLabc123");
+  assert.deepEqual(plain(S.smartPlaylistBatch(pl, { quality: "720p", format: "mkv", range: "1-10", numbered: false })),
+    {
+      items: ["https://www.youtube.com/playlist?list=PLabc123"],
+      quality: "720p",
+      format: "mkv",
+      playlist: { items: "1-10", numbered: false },
+    },
+  );
+  assert.deepEqual(plain(S.smartPlaylistBatch(pl, { format: "m4a" })), { items: ["https://www.youtube.com/playlist?list=PLabc123"], quality: "audio" });
+  assert.deepEqual(plain(S.smartVideoBatch("https://www.tiktok.com/@a/video/1", { quality: "1080p", format: "mp4", later: true })), {
+    items: ["https://www.tiktok.com/@a/video/1"],
+    quality: "1080p",
+    format: "mp4",
+    later: true,
+  });
+  assert.deepEqual(
+    plain(S.smartQueueBatch(["https://a.test/1", { url: "https://b.test/2" }, "https://a.test/1", "ftp://c.test/3"], { quality: "720p", subfolder: "Trip" })),
+    { items: ["https://a.test/1", "https://b.test/2"], quality: "720p", format: "mp4", subfolder: "Trip" },
+  );
+  assert.equal(S.smartFolder("a/b"), null);
+  assert.equal(S.smartFolder(".."), null);
+  assert.equal(S.smartRange("1, 4, 9-11"), "1,4,9-11");
+  assert.equal(S.smartRange("abc"), null);
+  ok("smart panel: URL classification (social, playlist, video) and popup batch payloads");
+}
+{
+  const tabs = {
+    7: { id: 7, url: "https://www.instagram.com/cairo.studio/", title: "cairo.studio", incognito: false },
+    8: { id: 8, url: "https://www.youtube.com/playlist?list=PLabc123", title: "Trips", incognito: true },
+  };
+  const { api, calls, listeners } = fakeApi({ firefox: false, tabs });
+  load(api, false);
+  const popup = { id: "ours", url: api.runtime.getURL("popup.html") };
+  const send = (m, sender = popup) => new Promise((r) => listeners.message(m, sender, r));
+  const sent = () => calls.filter((c) => c[0] === "native").map((c) => c[2]).filter((m) => m && m.batch);
+  const c = await send({ type: "smart-context", tab: 7 });
+  assert.equal(c.ok, true);
+  assert.equal(c.smart.kind, "social");
+  assert.equal(c.session, true, "the tab has cookies: the session indicator");
+  let r = await send({ type: "smart-batch", tab: 7, batch: { items: ["https://www.instagram.com/stories/cairo.studio/"], limit: 25 } });
+  assert.equal(r.ok, true);
+  r = await send({ type: "smart-batch", tab: 8, batch: { items: ["https://www.youtube.com/playlist?list=PLabc123", "https://vimeo.com/1"], quality: "720p", later: true } });
+  assert.equal(r.ok, true);
+  r = await send({ type: "smart-batch", tab: 7, batch: { items: ["ftp://x.test/a"] } });
+  assert.equal(r.ok, false, "no http(s) item: refused before the host");
+  const b = sent();
+  assert.equal(b.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(b[0].batch)), { items: ["https://www.instagram.com/stories/cairo.studio/"], limit: 25 });
+  assert.ok(Array.isArray(b[0].cookieJar) && b[0].cookieJar.length > 0, "the browser's cookies go with the batch");
+  assert.equal(b[1].private, true, "an incognito tab's batch is private");
+  assert.equal(b[1].batch.later, true);
+  r = await send({ type: "smart-page" }, { id: "ours", url: tabs[8].url, tab: tabs[8], frameId: 0 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent()[2].batch.items)), ["https://www.youtube.com/playlist?list=PLabc123"]);
+  r = await send({ type: "smart-page" }, { id: "ours", url: "https://example.com/", tab: { id: 9, url: "https://example.com/" }, frameId: 0 });
+  assert.equal(r.ok, false, "not a social or playlist page");
+  ok("smart panel: background sends batches and the quick action to MDM with the tab's cookies");
+}
+
+
+// The overlay pill's dismiss, the full-screen default, and the popup's full page scan.
+{
+  const v = readText("../../extension/video.js");
+  const pill = v.slice(v.indexOf("// A small quick action on a social profile"));
+  assert.ok(pill.includes('x.className = "x"') && pill.includes("dismissed = location.href;"), "the pill has an x that hides it on this page");
+  assert.ok(pill.includes('addEventListener("fullscreenchange", fullscreen)'), "the pill goes in full screen");
+  assert.ok(pill.includes("opacity:.72"), "the pill rests faint");
+  assert.ok(pill.includes("inset-inline-end"), "the pill respects RTL");
+  assert.ok(v.includes("ext.storage.local.get({ hideVideoFullscreen: true, videoMiniplayer: false })"), "hidden in full screen by default");
+  assert.ok(readText("../../extension/popup.js").includes("ext.storage.local.get({ hideVideoFullscreen: true })"), "the popup's switch agrees");
+  ok("overlay: the social/playlist pill rests faint, has a dismiss x, hides in full screen; the video button hides in full screen by default");
+}
+{
+  const tabs = { 7: { id: 7, url: "https://example.com/gallery", title: "Gallery", incognito: false } };
+  const { api, calls, listeners } = fakeApi({ firefox: false, tabs });
+  const dom = [
+    { kind: "video", url: "https://cdn.example.com/clip.mp4", name: "Clip" },
+    { kind: "embed", url: "https://www.youtube.com/embed/abc1234", name: "Embed" },
+    { kind: "link", url: "https://example.com/files/report.pdf", name: "Report" },
+    { kind: "image", url: "https://example.com/img/big.jpg", name: "Big" },
+    { kind: "link", url: "https://example.com/files/report.pdf", name: "Report again" },
+    { kind: "link", url: "javascript:alert(1)", name: "bad" },
+  ];
+  api.scripting = { executeScript: async () => [{ frameId: 0, result: { title: "Gallery", items: dom } }] };
+  const ctx = load(api, false);
+  assert.equal(typeof ctx.scanPage, "function");
+  const popup = { id: "ours", url: api.runtime.getURL("popup.html") };
+  const r = await new Promise((res) => listeners.message({ type: "smart-scan", tab: 7 }, popup, res));
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.items.map((x) => [x.kind, x.url]))), [
+    ["video", "https://cdn.example.com/clip.mp4"],
+    ["embed", "https://www.youtube.com/embed/abc1234"],
+    ["link", "https://example.com/files/report.pdf"],
+    ["image", "https://example.com/img/big.jpg"],
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.counts)), { video: 1, embed: 1, link: 1, image: 1 });
+  ok("page scan: the popup gets the tab's media, embeds, file links and pictures, once each, http(s) only");
+}
+
 assert.deepEqual(complaints, [], "nothing written to the console as an error or warning");
 
 console.log(`extension: ${passed} checks passed`);

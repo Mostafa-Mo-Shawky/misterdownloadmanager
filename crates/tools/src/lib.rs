@@ -38,11 +38,13 @@ pub mod part;
 pub mod partserve;
 pub mod pieces;
 pub mod playlist;
+pub mod prefs;
 pub mod proc;
 pub mod relay;
 pub mod resolve;
 pub mod roots;
 pub mod servers;
+pub mod social;
 pub mod streams;
 // System helper discovery, on every system (#452): a copy found on the PATH (a package manager's,
 // Homebrew's, pip's or an installer's), used only where MDM has no build of its own (#2731).

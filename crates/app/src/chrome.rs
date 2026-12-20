@@ -3509,7 +3509,8 @@ mod tests {
         assert!(area.contains_rect(Rect::from_min_size(placed, size)));
         // Interface scale: physical monitor coordinates must be converted into egui points.
         ctx.set_pixels_per_point(2.0);
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
         let scaled = crate::scale::work_area(&ctx, pos2(50.0, 50.0)).unwrap();
         assert_eq!(scaled, Rect::from_min_max(area.min / 2.0, area.max / 2.0));
         let at = scaled.max - vec2(5.0, 5.0);

@@ -54,6 +54,127 @@
       ],
       "type": "object"
     },
+    "BatchAsk": {
+      "description": "A batch request (`{\"batch\": {...}}`).",
+      "properties": {
+        "codec": {
+          "description": "`best` or `h264` (H.264 + AAC).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "description": "`mp4` or `mkv`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BatchItem"
+          },
+          "type": "array"
+        },
+        "later": {
+          "description": "Start the downloads at once (default) or add them to the list only.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "limit": {
+          "description": "For a profile, its stories or highlights among the items: at most this many files.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "playlist": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaylistPick"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For a playlist's address among the items."
+        },
+        "quality": {
+          "description": "`best`, `4k`, `1440p`, `1080p`, `720p`, `audio`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "save_path": {
+          "description": "The folder to save in. None: the Video category's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subfolder": {
+          "description": "A folder of its own under `save_path`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "BatchEntry": {
+      "properties": {
+        "codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The file name (without its type), when the sender names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quality": {
+          "description": "This item's own quality, in place of the batch's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "BatchItem": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/BatchEntry"
+        }
+      ],
+      "description": "One item of a batch: an address, or an address with choices of its own."
+    },
     "BrowserCookie": {
       "description": "One cookie as the browser keeps it (`cookies.getAll`'s fields, under the extension's names\ntoo: `hostOnly`, `expirationDate`).",
       "properties": {
@@ -439,6 +560,33 @@
       ],
       "type": "object"
     },
+    "PlaylistPick": {
+      "description": "A YouTube playlist in a batch: which of its videos.",
+      "properties": {
+        "items": {
+          "description": "The videos: `3-7`, `1,4,9-11`, `8-`. None: all of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "numbered": {
+          "description": "Number the files in the playlist's order (`01 - Title`). On when not said.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "subtitles": {
+          "description": "Save the subtitles too (the video's own language, or these languages).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "QueueInfo": {
       "description": "One queue of the list.",
       "properties": {
@@ -639,6 +787,17 @@
             "boolean",
             "null"
           ]
+        },
+        "batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchAsk"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A batch of media (grok-pilot's Point & Collect, a script, the browser host): many\naddresses with one quality, format, codec, save folder and optional subfolder\n([`batch::BatchAsk`]). Answered with what was added."
         },
         "category": {
           "default": null,

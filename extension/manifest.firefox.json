@@ -34,6 +34,7 @@
     ],
     "background": {
         "scripts": [
+            "popup-smart.js",
             "background.js"
         ]
     },
@@ -51,6 +52,7 @@
                 "<all_urls>"
             ],
             "js": [
+                "popup-smart.js",
                 "video.js"
             ],
             "all_frames": true,
