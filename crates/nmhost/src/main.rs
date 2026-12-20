@@ -195,6 +195,9 @@ struct Message {
     recent: Option<mdm_ipc::RecentAsk>,
     /// That list's buttons: one download acted on.
     download_act: Option<mdm_ipc::RecentAct>,
+    /// A batch of media (`{"batch": {items, quality, format, codec, save_path, subfolder}}`)
+    /// handed to the app as it is, with this browser's User-Agent and cookies.
+    batch: Option<mdm_ipc::batch::BatchAsk>,
 }
 
 /// The headers the browser sent with a stream (`Message::fetched_with`): its Referer and Origin.
@@ -514,6 +517,22 @@ fn answer(m: Message, rules: &mdm_ipc::capture::CaptureRules) -> Reply {
     if let Some(n) = &m.declined {
         log_left(browser, &n.site, &n.name, notice_reason(&n.why), m.private);
         return Reply::done();
+    }
+    // A batch of media: checked here, handed to the app (started if need be).
+    if let Some(batch) = m.batch.clone() {
+        if let Err(e) = mdm_ipc::batch::checked(&batch) {
+            return Reply::failed("refused", e.to_string());
+        }
+        let cmd = mdm_ipc::Command {
+            batch: Some(batch),
+            cookie_jar: m.cookie_jar.clone(),
+            cookies: m.cookies.clone().filter(|c| !c.is_empty()),
+            referer: m.referrer.clone().filter(|r| !r.is_empty()),
+            private: m.private,
+            user_agent: m.user_agent.clone().filter(|u| !u.is_empty()),
+            ..Default::default()
+        };
+        return delivered(&cmd);
     }
     // The toolbar button's list of downloads and its buttons (#1496): asked of a running app
     // only.

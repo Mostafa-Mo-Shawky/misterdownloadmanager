@@ -965,5 +965,169 @@
   },
   "popup_video_qualities": {
     "message": "此頁面上的影片"
+  },
+  "popup_smart_page": {
+    "message": "此頁面"
+  },
+  "popup_smart_audio": {
+    "message": "僅音訊"
+  },
+  "popup_smart_download": {
+    "message": "下載"
+  },
+  "popup_smart_clear": {
+    "message": "清除"
+  },
+  "popup_smart_social": {
+    "message": "Profile detected",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_playlist": {
+    "message": "YouTube playlist detected",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_video": {
+    "message": "Video detected",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_mode": {
+    "message": "What to download",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_profile": {
+    "message": "Full profile",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_stories": {
+    "message": "Stories",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_highlights": {
+    "message": "Highlights",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_limit": {
+    "message": "Files at most",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_subfolder": {
+    "message": "Subfolder",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_quality": {
+    "message": "Quality",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_format": {
+    "message": "Format",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_best": {
+    "message": "Best",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_range": {
+    "message": "Videos (e.g. 1-10)",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_numbered": {
+    "message": "Number files (01 - Title)",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_now": {
+    "message": "Download Now",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_playlist_dl": {
+    "message": "Download Playlist",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_later": {
+    "message": "Later",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_add_batch": {
+    "message": "Add to Batch",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_batch": {
+    "message": "Batch",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_add_page": {
+    "message": "Add this page",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_send_batch": {
+    "message": "Send batch to MDM",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_remove": {
+    "message": "Remove",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_empty": {
+    "message": "No items collected yet.",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_streams": {
+    "message": "Detected streams",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_cookies": {
+    "message": "Uses your browser's session cookies",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_sent": {
+    "message": "Sent to MDM",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_added": {
+    "message": "Added to the batch",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_failed": {
+    "message": "MDM couldn't take it",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_drm": {
+    "message": "Protected (DRM)",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_bad_folder": {
+    "message": "Use one folder name, without / or \\",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_bad_range": {
+    "message": "Use numbers like 1-10 or 1,4,9-11",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_tiktok": {
+    "message": "TikTok: the copy without the watermark is preferred",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_smart_in_playlist": {
+    "message": "This video is part of a playlist",
+    "description": "in the toolbar popup's smart panel (social profile, playlist, video, streams, batch)"
+  },
+  "popup_scan_title": {
+    "message": "Page scan",
+    "description": "in the toolbar popup's This page tab, the full page scan"
+  },
+  "popup_scan_again": {
+    "message": "Scan again",
+    "description": "in the toolbar popup's This page tab, the full page scan"
+  },
+  "popup_scan_all": {
+    "message": "Add all to Batch",
+    "description": "in the toolbar popup's This page tab, the full page scan"
+  },
+  "popup_scan_none": {
+    "message": "Nothing downloadable found on this page.",
+    "description": "in the toolbar popup's This page tab, the full page scan"
+  },
+  "popup_scan_items": {
+    "message": "items",
+    "description": "in the toolbar popup's This page tab, the full page scan"
   }
 }

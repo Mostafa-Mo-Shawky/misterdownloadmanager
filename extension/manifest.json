@@ -38,6 +38,7 @@
                 "<all_urls>"
             ],
             "js": [
+                "popup-smart.js",
                 "video.js"
             ],
             "all_frames": true,

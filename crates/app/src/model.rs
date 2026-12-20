@@ -1147,6 +1147,10 @@ pub struct GallerySpec {
     /// At most this many files (the first the site lists, on most the newest); none: all.
     #[serde(default)]
     pub limit: Option<u64>,
+    /// gallery-dl options of its own (`-o name=value`): a profile's posts and reels, some
+    /// stories or highlights (`mdm_tools::social`). None in a list saved before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
 }
 
 /// Why a video failed when joining its picture and sound did (ffmpeg's `error`, in English),

@@ -1264,12 +1264,12 @@
   const UNDER = { x: rtl ? 0 : 1, y: 1, out: true, side: "bottom" };
   const INSIDE = { x: rtl ? 0 : 1, y: 0 };
   // Hidden while the page is fullscreen, when chosen in the popup or menu (#670, #1923).
-  let hideFullscreen = false;
+  let hideFullscreen = true; // on until the saved choice is read (on when never chosen)
   // Shown over YouTube's miniplayer only when chosen in the popup (#2652): off by default, it
   // covered much of an already small picture.
   let showMiniplayer = false;
   try {
-    ext.storage.local.get({ hideVideoFullscreen: false, videoMiniplayer: false }).then((v) => {
+    ext.storage.local.get({ hideVideoFullscreen: true, videoMiniplayer: false }).then((v) => {
       hideFullscreen = Boolean(v.hideVideoFullscreen);
       showMiniplayer = Boolean(v.videoMiniplayer);
       syncFullscreenItem();
@@ -4034,4 +4034,124 @@ button:focus-visible { outline: none; }
         })
       : { disconnect() {} };
   rewritten.observe?.(document, { childList: true });
+})();
+
+// A small quick action on a social profile (its stories, highlights) or a YouTube playlist page:
+// a compact pill at the bottom corner that sends the page to MDM (its default pick, with the
+// browser's cookies), beside the video button, which it leaves as it is. It rests faint, comes
+// up on hover or focus, has an x that hides it on this page, and goes while the page is in full
+// screen. The popup's smart panel has the choices (mode, quality, range).
+(() => {
+  if (window.top !== window) return;
+  const api = globalThis.browser ?? globalThis.chrome;
+  if (!api || !api.runtime || !api.runtime.sendMessage) return;
+  let host = null;
+  let last = "";
+  let dismissed = "";
+  const send = (m) => api.runtime.sendMessage(m).catch(() => ({ ok: false }));
+  const words = () => {
+    const lang = (document.documentElement.lang || navigator.language || "").toLowerCase();
+    return lang.startsWith("ar")
+      ? { social: "تنزيل البروفايل بـ MDM", playlist: "تنزيل قائمة التشغيل بـ MDM", sent: "اتبعت لـ MDM ✓", failed: "MDM مش متاح", hide: "إخفاء من الصفحة دي" }
+      : { social: "Download with MDM", playlist: "Download playlist with MDM", sent: "Sent to MDM ✓", failed: "MDM unavailable", hide: "Hide on this page" };
+  };
+  const full = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  function remove() {
+    if (host) host.remove();
+    host = null;
+  }
+  function fullscreen() {
+    if (host) host.style.display = full() ? "none" : "";
+  }
+  async function refresh() {
+    const href = location.href;
+    if (href === last) return;
+    last = href;
+    // Told apart here (popup-smart.js, loaded before this script): other pages ask nothing.
+    const kind = globalThis.MdmSmart ? MdmSmart.smartClassify(href).kind : "none";
+    remove();
+    if ((kind !== "social" && kind !== "playlist") || dismissed === href) return;
+    const w = words();
+    const text = kind === "playlist" ? w.playlist : w.social;
+    host = document.createElement("mdm-page-action");
+    host.style.cssText = "all:initial;position:fixed;inset-inline-end:16px;bottom:16px;z-index:2147483646;";
+    const root = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent =
+      ".pill{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;opacity:.72;transition:opacity .18s ease,transform .18s ease;" +
+      "font:600 12.5px/1 'Segoe UI',system-ui,sans-serif;background:rgba(255,255,255,.82);color:#1b1b1b;border:1px solid rgba(0,0,0,.10);" +
+      "box-shadow:0 2px 10px rgba(0,0,0,.14);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4)}" +
+      ".pill:hover,.pill:focus-within{opacity:1}" +
+      "@media (prefers-color-scheme:dark){.pill{background:rgba(32,32,32,.80);color:#fff;border-color:rgba(255,255,255,.12);box-shadow:0 2px 12px rgba(0,0,0,.4)}}" +
+      "@media (prefers-reduced-motion:reduce){.pill{transition:none}}" +
+      "button{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}" +
+      ".go{gap:7px;padding:6px 10px 6px 9px;min-height:26px}.go:hover{background:rgba(127,127,127,.14)}" +
+      ".x{width:24px;height:24px;font-size:15px;line-height:1;opacity:.7}.x:hover{opacity:1;background:rgba(127,127,127,.18)}" +
+      "button:focus-visible{outline:2px solid #0078d4;outline-offset:1px}" +
+      ".ico{width:14px;height:14px;flex:none;color:#0078d4}@media (prefers-color-scheme:dark){.ico{color:#60cdff}}" +
+      ".pill.ok .ico{color:#0f7b0f}.pill.bad .ico{color:#c42b1c}";
+    const pill = document.createElement("div");
+    pill.className = "pill";
+    pill.setAttribute("dir", document.documentElement.dir === "rtl" || /^ar\b/.test((document.documentElement.lang || "").toLowerCase()) ? "rtl" : "ltr");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "go";
+    const NS = "http://www.w3.org/2000/svg";
+    const ico = document.createElementNS(NS, "svg");
+    ico.setAttribute("class", "ico");
+    ico.setAttribute("viewBox", "0 0 16 16");
+    ico.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M8 2v8m0 0L4.8 6.8M8 10l3.2-3.2M3 13.5h10");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.6");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    ico.append(path);
+    const label = document.createElement("span");
+    label.textContent = text;
+    b.append(ico, label);
+    b.addEventListener("click", async (e) => {
+      if (!e.isTrusted) return;
+      b.disabled = true;
+      const a = await send({ type: "smart-page" });
+      const ok = Boolean(a && a.ok);
+      label.textContent = ok ? w.sent : w.failed;
+      pill.classList.toggle("ok", ok);
+      pill.classList.toggle("bad", !ok);
+      setTimeout(() => {
+        label.textContent = text;
+        pill.classList.remove("ok", "bad");
+        b.disabled = false;
+      }, 2200);
+    });
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "x";
+    x.textContent = "\u00d7";
+    x.title = w.hide;
+    x.setAttribute("aria-label", w.hide);
+    x.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      dismissed = location.href;
+      remove();
+    });
+    pill.append(b, x);
+    root.append(style, pill);
+    (document.body || document.documentElement).append(host);
+    fullscreen();
+  }
+  refresh();
+  // Single-page sites change the address without a load: no timer of its own, the browser's
+  // navigation events and the clicks and keys that may lead to one.
+  if (globalThis.navigation && typeof navigation.addEventListener === "function") navigation.addEventListener("navigatesuccess", refresh);
+  addEventListener("popstate", refresh);
+  addEventListener("yt-navigate-finish", refresh);
+  addEventListener("pageshow", refresh);
+  const later = () => setTimeout(refresh, 800);
+  addEventListener("click", later, true);
+  addEventListener("keyup", later, true);
+  document.addEventListener("fullscreenchange", fullscreen);
+  document.addEventListener("webkitfullscreenchange", fullscreen);
 })();

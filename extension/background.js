@@ -10,6 +10,9 @@
 // (docs/browser-help.md). The browser may stop this script whenever it is idle: what must last
 // (the rules, the status, the pause) is kept in storage, not in memory.
 
+// The popup's smart panel classifier and batch builders (popup-smart.js), shared with the popup.
+if (typeof globalThis.MdmSmart !== "object" && typeof importScripts === "function") importScripts("popup-smart.js");
+
 const ext = globalThis.browser ?? globalThis.chrome;
 const HOST = "com.misterdownloadmanager.host";
 // The version as people read it ("0.6.0-pre.1", "0.6.0"): sent to the app with every message and
@@ -3930,6 +3933,52 @@ if (FIREFOX && ext.webRequest && ext.webRequest.onHeadersReceived) {
 
 // ---- right-click menus -------------------------------------------------------------------
 
+// Pages of a profile, its stories or its highlights on the sites MDM's profile window reads
+// (mdm_tools::social tells them apart exactly; this only decides where the menu item shows).
+const SOCIAL_PATTERNS = [
+  "*://*.instagram.com/*",
+  "*://*.facebook.com/*",
+  "*://*.tiktok.com/*",
+  "*://x.com/*",
+  "*://*.x.com/*",
+  "*://twitter.com/*",
+  "*://*.twitter.com/*",
+  "*://*.reddit.com/*",
+];
+
+// Whether `url` is a profile, its stories or its highlights (as mdm_tools::social::classify).
+function socialPage(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const host = u.hostname.toLowerCase().replace(/^(www|m|mobile|web|old)\./, "");
+  const seg = u.pathname.split("/").filter(Boolean);
+  const plain = (s) => Boolean(s) && /^[A-Za-z0-9._-]{1,200}$/.test(s) && !s.startsWith("-");
+  switch (host) {
+    case "instagram.com":
+      if (seg[0] === "stories") return seg.length >= 2 && seg.length <= 4;
+      if (["p", "tv", "reel", "explore", "accounts", "direct"].includes(seg[0])) return false;
+      return (seg.length === 1 || (seg.length === 2 && ["reels", "posts", "tagged", "highlights"].includes(seg[1]))) && plain(seg[0]);
+    case "tiktok.com":
+      return seg.length >= 1 && seg[0].startsWith("@") && plain(seg[0].slice(1)) && (seg.length === 1 || (seg.length === 2 && seg[1] === "stories"));
+    case "x.com":
+    case "twitter.com":
+      if (!plain(seg[0]) || ["home", "i", "search", "explore", "settings"].includes(seg[0])) return false;
+      return seg.length === 1 || (seg.length === 2 && ["media", "highlights", "likes"].includes(seg[1]));
+    case "reddit.com":
+      return seg.length >= 2 && ["user", "u", "r"].includes(seg[0]) && plain(seg[1]) && seg.length <= 3;
+    case "facebook.com":
+      if (seg[0] === "profile.php") return Boolean(u.searchParams.get("id"));
+      return seg.length === 1 && plain(seg[0]) && !["watch", "reel", "share", "groups", "stories"].includes(seg[0]);
+    default:
+      return false;
+  }
+}
+
 // Created at install and update (removed first: they persist, and a second create fails), in
 // the browser's language (_locales, from the app's catalogs by tools/extension/locales.py).
 function createMenus() {
@@ -3939,6 +3988,17 @@ function createMenus() {
     add("mdm-link", ["link", "video", "audio", "image"], "menu");
     add("mdm-selected", ["selection"], "menu_selected");
     add("mdm-all", ["page"], "menu_all");
+    // A profile, its stories or highlights (Instagram, Facebook, TikTok, X, Reddit): MDM's
+    // profile window, where the whole profile, the stories or highlights are picked.
+    ext.contextMenus.create(
+      {
+        id: "mdm-social",
+        title: "Download profile, stories or highlights with MDM",
+        contexts: ["page"],
+        documentUrlPatterns: SOCIAL_PATTERNS,
+      },
+      () => void ext.runtime.lastError,
+    );
   });
 }
 
@@ -4247,6 +4307,19 @@ function explain(why) {
 async function menuClicked(info, tab) {
   const incognito = Boolean(tab && tab.incognito);
   const storeId = tab && tab.cookieStoreId;
+  if (info.menuItemId === "mdm-social" && tab) {
+    const page = info.pageUrl || tab.url || "";
+    if (!socialPage(page)) return;
+    const reply = await download("video", {
+      video: true,
+      explicit: true,
+      url: page,
+      ...(await videoCookies(page, { incognito, storeId })),
+      private: incognito,
+    });
+    if (!reply.ok && reply.why !== "options") explain(reply.why);
+    return;
+  }
   if (info.menuItemId === "mdm-link") {
     const url = info.linkUrl || info.srcUrl;
     // The tab's title, as the button's click sends it: the app names a video yt-dlp knows only
@@ -4735,6 +4808,17 @@ const beside = (tab) => ({
 });
 
 async function pageMessage(m, sender) {
+  // The quick action on a social profile or playlist page: the page to MDM as its default pick.
+  if (m.type === "smart-page" && sender.tab && globalThis.MdmSmart) {
+    const page = sender.tab.url || sender.url || "";
+    const c = MdmSmart.smartClassify(page);
+    if (c.kind !== "social" && c.kind !== "playlist") return { ok: false, why: "refused" };
+    const tab = sender.tab;
+    const ctx = { incognito: Boolean(tab.incognito), storeId: tab.cookieStoreId };
+    const batch = c.kind === "social" ? MdmSmart.smartSocialBatch(c, {}) : MdmSmart.smartPlaylistBatch(c, {});
+    const reply = await native({ batch, ...(await videoCookies(page, ctx)), ...(ctx.incognito ? { private: true } : {}) });
+    return { ok: Boolean(reply.ok), why: reply.why };
+  }
   const page = senderPage(sender);
   const tab = sender.tab || {};
   // #758: on Google Drive, pointer movement inside a player's subframe informs the top frame
@@ -4866,7 +4950,157 @@ async function pageMessage(m, sender) {
   return { ok: false };
 }
 
+
+// The popup's full page scan: what the tab loaded (network-sniffed streams and media, as the
+// media list has them) and what its pages and frames hold: <video>, <audio>, <source>, embedded
+// players (iframes), downloadable file links and pictures. Runs in each frame.
+function scanPage() {
+  const abs = (h) => {
+    try {
+      const u = new URL(h, document.baseURI);
+      return /^https?:$/.test(u.protocol) ? u.href : "";
+    } catch {
+      return "";
+    }
+  };
+  const out = [];
+  const add = (kind, url, name) => {
+    const u = abs(url || "");
+    if (u) out.push({ kind, url: u, name: String(name || "").trim().slice(0, 200) });
+  };
+  for (const m of document.querySelectorAll("video, audio")) {
+    const kind = m.tagName === "AUDIO" ? "audio" : "video";
+    const name = m.getAttribute("title") || m.getAttribute("aria-label") || "";
+    if (m.currentSrc || m.src) add(kind, m.currentSrc || m.getAttribute("src"), name);
+    for (const s of m.querySelectorAll("source[src]")) add(kind, s.getAttribute("src"), name);
+  }
+  for (const s of document.querySelectorAll("source[src]")) if (!s.closest("video, audio")) add("video", s.getAttribute("src"), "");
+  const EMBED = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|tiktok\.com|twitch\.tv|facebook\.com|instagram\.com|soundcloud\.com)$/i;
+  for (const f of document.querySelectorAll("iframe[src]")) {
+    try {
+      const u = new URL(f.getAttribute("src"), document.baseURI);
+      if (EMBED.test(u.hostname)) add("embed", u.href, f.getAttribute("title") || "");
+    } catch {
+      // Not an address.
+    }
+  }
+  const FILE = /\.(zip|rar|7z|tar|gz|bz2|xz|exe|msi|dmg|pkg|deb|rpm|apk|iso|pdf|docx?|xlsx?|pptx?|odt|epub|mp3|m4a|flac|wav|ogg|mp4|mkv|webm|mov|avi|jpe?g|png|gif|webp|svg|csv|torrent)$/i;
+  for (const a of document.querySelectorAll("a[href]")) {
+    const u = abs(a.getAttribute("href"));
+    if (!u) continue;
+    let path = "";
+    try {
+      path = new URL(u).pathname;
+    } catch {
+      continue;
+    }
+    if (a.hasAttribute("download") || FILE.test(path)) add("link", u, a.getAttribute("download") || a.textContent);
+  }
+  for (const i of document.querySelectorAll("img[src]")) {
+    const w = i.naturalWidth || i.width || 0;
+    const h = i.naturalHeight || i.height || 0;
+    if (w >= 200 && h >= 200) add("image", i.currentSrc || i.getAttribute("src"), i.getAttribute("alt"));
+  }
+  return { title: document.title || "", items: out.slice(0, 1500) };
+}
+
+// The scan's result for the popup: one entry per address, the sniffed media first.
+async function scanTab(tabId) {
+  const items = [];
+  const seen = new Set();
+  const push = (x) => {
+    if (!x.url || seen.has(x.url)) return;
+    seen.add(x.url);
+    items.push(x);
+  };
+  for (const m of await mediaList(tabId).catch(() => [])) {
+    if (m.kind === "sub") continue;
+    push({ url: m.url, kind: m.kind === "hls" || m.kind === "dash" ? "stream" : m.kind === "audio" ? "audio" : "video", stream: m.kind, name: m.name || "", drm: Boolean(m.drm), sniffed: true });
+  }
+  let frames = [];
+  try {
+    frames = (await withTimeout(ext.scripting.executeScript({ target: { tabId, allFrames: true }, func: scanPage }), 5000)) || [];
+  } catch {
+    // A page extensions may not read: only what the tab loaded.
+  }
+  let title = "";
+  for (const f of frames) {
+    const r = f && f.result;
+    if (!r) continue;
+    if (!f.frameId && r.title) title = r.title;
+    for (const x of r.items || []) if (x && typeof x.url === "string" && /^https?:\/\//i.test(x.url)) push({ url: x.url, kind: x.kind, name: x.name || "", drm: false });
+  }
+  const counts = {};
+  for (const x of items) counts[x.kind] = (counts[x.kind] || 0) + 1;
+  return { ok: true, title, items: items.slice(0, 2000), counts };
+}
+
 async function popupMessage(m) {
+  // The popup's full page scan of a tab (This page).
+  if (m.type === "smart-scan" && Number.isInteger(m.tab)) return scanTab(m.tab);
+  // A file link or picture the page scan found: handed to MDM as a file, as the media list does.
+  if (m.type === "smart-file" && Number.isInteger(m.tab) && typeof m.url === "string" && /^https?:\/\//i.test(m.url)) {
+    const tab = await ext.tabs.get(m.tab).catch(() => null);
+    const ctx = { incognito: Boolean(tab && tab.incognito), storeId: tab && tab.cookieStoreId };
+    const reply = await handOff({ url: m.url, referrer: (tab && tab.url) || "", page: (tab && tab.url) || "", explicit: true, ...ctx, ...(ctx.incognito ? { private: true } : {}) });
+    return { ok: Boolean(reply && reply.ok), why: reply && reply.why };
+  }
+  // The popup's smart panel, and the page's quick action: a batch (a social profile, its stories
+  // or highlights, a playlist, a video, the collect queue) handed to MDM with the tab's cookies.
+  if (m.type === "smart-batch" && m.batch && typeof m.batch === "object" && Array.isArray(m.batch.items)) {
+    const items = m.batch.items.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u)).slice(0, 2000);
+    if (!items.length) return { ok: false, why: "refused" };
+    const tab = Number.isInteger(m.tab) ? await ext.tabs.get(m.tab).catch(() => null) : null;
+    const ctx = { incognito: Boolean(tab && tab.incognito), storeId: tab && tab.cookieStoreId };
+    const batch = { ...m.batch, items };
+    const reply = await native({
+      batch,
+      ...(await videoCookies(items[0], ctx)),
+      ...(ctx.incognito ? { private: true } : {}),
+      ...(typeof m.referrer === "string" && /^https?:\/\//i.test(m.referrer) ? { referrer: m.referrer } : {}),
+    });
+    return { ok: Boolean(reply.ok), why: reply.why, error: reply.error, added: reply.added };
+  }
+  // The tab's detected media (HLS, DASH, files), as the This page tab lists them.
+  if (m.type === "smart-context" && Number.isInteger(m.tab)) {
+    const tab = await ext.tabs.get(m.tab).catch(() => null);
+    const url = (tab && tab.url) || "";
+    const media = await mediaList(m.tab).catch(() => []);
+    const ctx = { incognito: Boolean(tab && tab.incognito), storeId: tab && tab.cookieStoreId };
+    const cookies = /^https?:/i.test(url) ? await videoCookies(url, ctx).catch(() => ({ cookieJar: [] })) : { cookieJar: [] };
+    return {
+      ok: true,
+      url,
+      title: tab ? tabTitle(tab) : "",
+      smart: globalThis.MdmSmart ? MdmSmart.smartClassify(url) : { kind: "none" },
+      session: (cookies.cookieJar || []).length > 0,
+      incognito: ctx.incognito,
+      media: media.filter((x) => x.kind !== "sub").map((x) => ({ url: x.url, kind: x.kind, name: x.name, heights: x.heights, drm: Boolean(x.drm), live: x.live })),
+    };
+  }
+  // One detected stream or file: as the This page list hands it over (its cookies, the Referer
+  // and Origin its player sent). A protected (DRM) one is refused, as there.
+  if (m.type === "smart-media" && Number.isInteger(m.tab) && typeof m.url === "string") {
+    if (m.later) {
+      const listed = await mediaList(m.tab);
+      const shown = listed.find((x) => x.url === m.url);
+      if (!shown) return { ok: false, why: "gone" };
+      if (shown.drm) return { ok: false, why: "drm" };
+      const tab = await ext.tabs.get(m.tab).catch(() => null);
+      const ctx = { incognito: Boolean(tab && tab.incognito), storeId: tab && tab.cookieStoreId };
+      const sc = await streamContext(m.tab, m.url, ctx);
+      const reply = await native({
+        batch: { items: [m.url], later: true },
+        cookieJar: sc.cookieJar,
+        cookies: sc.cookies,
+        ...(sc.fetchedWith && sc.fetchedWith.referer ? { referrer: sc.fetchedWith.referer } : tab && tab.url ? { referrer: tab.url } : {}),
+        ...(ctx.incognito ? { private: true } : {}),
+      });
+      return { ok: Boolean(reply.ok), why: reply.why };
+    }
+    const reply = await mediaDownload(m.tab, m.url);
+    return { ok: Boolean(reply.ok), why: reply.why };
+  }
   if (m.type === "state") {
     const r = await refreshRules();
     const { paused } = await ext.storage.local.get({ paused: false });

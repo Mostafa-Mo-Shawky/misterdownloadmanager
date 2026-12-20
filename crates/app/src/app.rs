@@ -1846,7 +1846,7 @@ struct Relocating {
 
 pub struct App {
     rt: tokio::runtime::Handle,
-    items: Vec<Item>,
+    pub(crate) items: Vec<Item>,
     next_id: u64,
     /// The list's selection (several downloads, Ctrl / Shift).
     selection: crate::selection::Selection,
@@ -2013,7 +2013,7 @@ pub struct App {
     /// The Updates window open is the automatic check's (it waits during a full-screen app,
     /// #1773), not one asked for from the Help menu.
     updates_auto: bool,
-    settings: Settings,
+    pub(crate) settings: Settings,
     speed_settings: Option<dialogs::SpeedSettings>,
     /// Downloads → Statistics... (#2434).
     stats_window: Option<crate::statswin::StatsWindow>,
@@ -2356,10 +2356,10 @@ pub struct App {
     duplicates_waiting: std::collections::VecDeque<(u64, Pending, dialogs::Duplicate)>,
     /// The next duplicate check is passed (the user chose to add it anyway).
     duplicate_cleared: bool,
-    downloads: PathBuf,
+    pub(crate) downloads: PathBuf,
     /// Directory setup runs on a worker; its answer, error or not, ends the round.
     category_setup: Option<crate::launch::Asked<Vec<PathBuf>, Result<(), String>>>,
-    dirty: bool,
+    pub(crate) dirty: bool,
     /// `secrets::Vault::confirmed` when last seen.
     secrets_confirmed: u64,
     last_save: Instant,
@@ -6428,6 +6428,20 @@ impl App {
         // page up at once. The main window stays where it is (hidden, minimized): only the
         // dialog opens, as its window is its own.
         if let Some(page) = cmd.video_page.as_deref() {
+            // A profile, its stories or highlights (Instagram, Facebook, TikTok, X, Reddit):
+            // the gallery window, with what to download of it to pick, and the browser's
+            // cookies and headers kept with it (memory only).
+            if url::Url::parse(page).is_ok_and(|u| mdm_tools::social::is_social_page(&u)) {
+                self.show_for_dialog(ctx);
+                let dir = self
+                    .settings
+                    .category_dir(Category::General, &self.downloads);
+                let page = page.to_owned();
+                self.gallery_dlg = Some(
+                    crate::gallerydlg::GalleryDialog::new(dir, &page).with_context(cmd.clone()),
+                );
+                return;
+            }
             self.show_for_dialog(ctx);
             // Its menu's "Download a part from here..." (#1662): Part ticked, From there.
             if let Some(from) = cmd.video_part_from {
@@ -10357,7 +10371,7 @@ impl App {
     /// Download video from a page → Download Now / Later; or the browser's quality menu's
     /// choice (`from_menu`), which never asks for a queue ([`video_goes`]). Through the
     /// duplicate check first ([`Self::add_video_checked`]).
-    fn add_video(&mut self, add: crate::videodlg::VideoAdd, from_menu: bool) {
+    pub(crate) fn add_video(&mut self, add: crate::videodlg::VideoAdd, from_menu: bool) {
         let folder = add
             .dest
             .parent()
@@ -10553,7 +10567,7 @@ impl App {
     /// applies). The folder isn't read here, on the window's thread (a sleeping drive or a
     /// network folder held it): each video is numbered on past its files as it starts, beside
     /// the window (`video_place`), as Download video's are.
-    fn add_playlist(&mut self, mut add: crate::playlistdlg::PlaylistAdd) {
+    pub(crate) fn add_playlist(&mut self, mut add: crate::playlistdlg::PlaylistAdd) {
         let started = Instant::now();
         // The Subtitles choice is offered again for the next video or list (#2670).
         if let Some(subs) = add.remember.take() {
@@ -10762,7 +10776,26 @@ impl App {
 
     /// Download a gallery → Download Now / Later (#58): one row for the gallery, its folder its
     /// own.
-    fn add_gallery(&mut self, add: crate::gallerydlg::GalleryAdd) {
+    pub(crate) fn add_gallery(&mut self, mut add: crate::gallerydlg::GalleryAdd) {
+        // A group of highlights or some stories: one gallery download each, the same choice.
+        let more = std::mem::take(&mut add.more);
+        let (limit, start_now, context) = (add.limit, add.start_now, add.context.clone());
+        self.add_one_gallery(add);
+        for (page, folder, name, options) in more {
+            self.add_one_gallery(crate::gallerydlg::GalleryAdd {
+                page,
+                folder,
+                name,
+                limit,
+                start_now,
+                options,
+                more: Vec::new(),
+                context: context.clone(),
+            });
+        }
+    }
+
+    fn add_one_gallery(&mut self, add: crate::gallerydlg::GalleryAdd) {
         let preexisting = crate::deferred_rename::folder_has_any_entries(&add.folder);
         let id = self.push_item(
             add.page,
@@ -10771,13 +10804,16 @@ impl App {
             String::new(),
             None,
             None,
-            Default::default(),
+            add.context.clone(),
             // i18n: where a download came from, in its log: an image gallery, by gallery-dl
             crate::i18n::mark("from a gallery (gallery-dl)"),
         );
         if let Some(item) = self.items.last_mut() {
             item.file_name = add.name;
-            item.gallery = Some(model::GallerySpec { limit: add.limit });
+            item.gallery = Some(model::GallerySpec {
+                limit: add.limit,
+                options: add.options.clone(),
+            });
             item.preexisting_folder = preexisting;
         }
         self.selection.set(id);
@@ -10870,6 +10906,7 @@ impl App {
         let ask = mdm_tools::gallery::Ask {
             limit: spec.limit,
             rate,
+            options: spec.options.clone(),
         };
         let started = mdm_tools::gallery::GalleryJob::start(
             &tool,
@@ -12351,6 +12388,11 @@ impl App {
             self.settings.automation_api = on;
             self.dirty = true;
             return line(&ApiAnswer { api: on });
+        }
+        // A batch of media (grok-pilot's Point & Collect, a script, the browser host): added
+        // with its quality, format, codec and folder, and answered with what was added.
+        if !cmd.remote && cmd.batch.is_some() {
+            return self.answer_batch(cmd);
         }
         // A video's page from the MCP server's add_download (#3163), asking whether Download
         // video opened: whatever the automation API's switch, as an add.
@@ -21023,8 +21065,12 @@ impl App {
                     self.video_dlg =
                         Some(self.video_dialog(Some((new.url.as_str(), Default::default()))));
                 }
-                // An image gallery's page (Wikimedia Commons, Flickr…): gallery-dl (#58).
-                Outcome::Done(new) if mdm_tools::pages::is_gallery_page(&new.url) => {
+                // An image gallery's page (Wikimedia Commons, Flickr…), or a profile's, its
+                // stories or highlights (Instagram, Facebook, TikTok, X, Reddit): gallery-dl.
+                Outcome::Done(new)
+                    if mdm_tools::pages::is_gallery_page(&new.url)
+                        || mdm_tools::social::is_social_page(&new.url) =>
+                {
                     self.add_url = None;
                     let dir = self
                         .settings
@@ -22344,6 +22390,8 @@ impl eframe::App for App {
         self.tick(ctx);
         // Add URL's web pages read for their files (`crate::pagefiles`).
         self.poll_page_files(ctx);
+        // Playlists of batches whose listing finished.
+        self.poll_batch_playlists(ctx);
         // The windows asked to the front that show now (dialogs::focus).
         #[cfg(windows)]
         crate::dialogs::focus_pending(ctx);
