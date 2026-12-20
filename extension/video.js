@@ -4074,21 +4074,21 @@ button:focus-visible { outline: none; }
     const w = words();
     const text = kind === "playlist" ? w.playlist : w.social;
     host = document.createElement("mdm-page-action");
-    host.style.cssText = "all:initial;position:fixed;inset-inline-end:16px;bottom:16px;z-index:2147483646;";
+    host.style.cssText = "all:initial;position:fixed;inset-inline-end:16px;bottom:16px;z-index:2147483646;pointer-events:none;";
     const root = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent =
-      ".pill{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;opacity:.72;transition:opacity .18s ease,transform .18s ease;" +
-      "font:600 12.5px/1 'Segoe UI',system-ui,sans-serif;background:rgba(255,255,255,.82);color:#1b1b1b;border:1px solid rgba(0,0,0,.10);" +
-      "box-shadow:0 2px 10px rgba(0,0,0,.14);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4)}" +
-      ".pill:hover,.pill:focus-within{opacity:1}" +
-      "@media (prefers-color-scheme:dark){.pill{background:rgba(32,32,32,.80);color:#fff;border-color:rgba(255,255,255,.12);box-shadow:0 2px 12px rgba(0,0,0,.4)}}" +
-      "@media (prefers-reduced-motion:reduce){.pill{transition:none}}" +
+      ".pill{pointer-events:auto;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;opacity:.78;transition:opacity .16s ease,transform .16s ease,box-shadow .16s ease;" +
+      "font:600 12px/1 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;background:rgba(255,255,255,.88);color:#1b1b1b;border:1px solid rgba(0,0,0,.10);" +
+      "box-shadow:0 2px 10px rgba(0,0,0,.12);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3)}" +
+      ".pill:hover,.pill:focus-within{opacity:1;transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.16)}" +
+      "@media (prefers-color-scheme:dark){.pill{background:rgba(32,32,32,.86);color:#fff;border-color:rgba(255,255,255,.14);box-shadow:0 2px 12px rgba(0,0,0,.42)}.pill:hover,.pill:focus-within{box-shadow:0 4px 16px rgba(0,0,0,.55)}}" +
+      "@media (prefers-reduced-motion:reduce){.pill{transition:none}.pill:hover,.pill:focus-within{transform:none}}" +
       "button{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}" +
-      ".go{gap:7px;padding:6px 10px 6px 9px;min-height:26px}.go:hover{background:rgba(127,127,127,.14)}" +
-      ".x{width:24px;height:24px;font-size:15px;line-height:1;opacity:.7}.x:hover{opacity:1;background:rgba(127,127,127,.18)}" +
+      ".go{gap:6px;padding-block:5px;padding-inline:8px 10px;min-height:24px}.go:hover{background:rgba(127,127,127,.14)}" +
+      ".x{width:22px;height:22px;font-size:14px;line-height:1;opacity:.65}.x:hover{opacity:1;background:rgba(127,127,127,.18)}" +
       "button:focus-visible{outline:2px solid #0078d4;outline-offset:1px}" +
-      ".ico{width:14px;height:14px;flex:none;color:#0078d4}@media (prefers-color-scheme:dark){.ico{color:#60cdff}}" +
+      ".ico{width:13px;height:13px;flex:none;color:#0078d4}@media (prefers-color-scheme:dark){.ico{color:#60cdff}}" +
       ".pill.ok .ico{color:#0f7b0f}.pill.bad .ico{color:#c42b1c}";
     const pill = document.createElement("div");
     pill.className = "pill";

@@ -104,6 +104,38 @@ impl GalleryDialog {
             .unwrap_or_default()
     }
 
+    /// Re-classify the address whenever the user edits or pastes a different URL.
+    fn sync_social(&mut self) {
+        let next = mdm_tools::social::classify_str(self.page.trim());
+        let same = match (&self.social, &next) {
+            (Some(a), Some(b)) => a.site == b.site && a.user == b.user && a.scope == b.scope,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.scope = 0;
+        }
+        self.social = next;
+    }
+
+    /// Extra vertical height for the social mode row (and the "Only these" row when Stories or
+    /// Highlights is selected), avoiding an empty gap when Full profile is chosen.
+    fn social_extra(&self) -> f32 {
+        if self.social.is_none() {
+            return 0.0;
+        }
+        let scopes = self.social_scopes();
+        let chosen = scopes
+            .get(self.scope)
+            .copied()
+            .unwrap_or(mdm_tools::social::Scope::Profile);
+        if chosen == mdm_tools::social::Scope::Profile {
+            31.0
+        } else {
+            62.0
+        }
+    }
+
     /// The downloads the social pick asks for: address, folder, name, options.
     fn social_targets(
         &self,
@@ -184,6 +216,7 @@ impl GalleryDialog {
                 Err(e) => self.error = Some(e),
             }
         }
+        self.sync_social();
         let out = if crate::app::phone::active(ctx) {
             self.phone_page(ctx, rt)
         } else {
@@ -195,7 +228,7 @@ impl GalleryDialog {
                 [
                     500.0,
                     214.0
-                        + if self.social.is_some() { 62.0 } else { 0.0 }
+                        + self.social_extra()
                         + crate::app::phone::phone_buttons_extra(ctx, 3),
                 ],
                 false,
@@ -512,26 +545,22 @@ impl GalleryDialog {
             "gallery-limit-hint",
         );
 
-        // A profile, its stories or highlights: what to download, and which of them.
-        let extra = if self.social.is_some() { 62.0 } else { 0.0 };
+        // A profile, its stories or highlights: 1-click mode buttons, and optional item filter.
+        let extra = self.social_extra();
         if self.social.is_some() {
             use mdm_tools::social::Scope;
             let scopes = self.social_scopes();
-            let labels: Vec<String> = scopes
+            let labels: Vec<&'static str> = scopes
                 .iter()
-                .map(|s| {
-                    match s {
-                        // i18n: in Download a gallery, for a profile's page: all of the profile
-                        Scope::Profile => crate::i18n::t("Full profile (posts, reels, galleries)"),
-                        // i18n: in Download a gallery, for a profile's page: its stories
-                        Scope::Stories => crate::i18n::t("Stories"),
-                        // i18n: in Download a gallery, for a profile's page: its highlights
-                        Scope::Highlights => crate::i18n::t("Highlights"),
-                    }
-                    .to_owned()
+                .map(|s| match s {
+                    // i18n: in Download a gallery, for a profile's page: all of the profile
+                    Scope::Profile => "Full profile (posts, reels, galleries)",
+                    // i18n: in Download a gallery, for a profile's page: its stories
+                    Scope::Stories => "Stories",
+                    // i18n: in Download a gallery, for a profile's page: its highlights
+                    Scope::Highlights => "Highlights",
                 })
                 .collect();
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
             let pick_label = crate::i18n::t(
                 // i18n: label before the choice of what to download of a profile
                 "Download",
@@ -546,15 +575,19 @@ impl GalleryDialog {
                 o.x + bx - 5.0,
                 "gallery-pick-label",
             );
-            if let Some(i) = winui::combo_light(
-                ui,
-                r(o, bx, 165.0, 250.0, 21.0),
-                &refs,
-                self.scope.min(refs.len().saturating_sub(1)),
-                true,
-                "gallery-pick",
-            ) {
-                self.scope = i;
+            let specs: Vec<(&str, f32)> = labels.iter().map(|&l| (l, 68.0)).collect();
+            let max_w = (489.0 - bx).max(120.0);
+            let placed = winui::buttons_from_left(&p, bx, 6.0, &specs, max_w);
+            let active = self.scope.min(scopes.len().saturating_sub(1));
+            for (i, ((x, w), &lbl)) in placed.into_iter().zip(&labels).enumerate() {
+                let kind = if i == active {
+                    ButtonKind::Default
+                } else {
+                    ButtonKind::Normal
+                };
+                if winui::button(ui, r(o, x, 165.0, w, 21.0), lbl, kind, false, None).clicked() {
+                    self.scope = i;
+                }
             }
             let chosen = scopes.get(self.scope).copied().unwrap_or(Scope::Profile);
             if chosen != Scope::Profile {

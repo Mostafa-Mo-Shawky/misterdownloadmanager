@@ -1,4 +1,4 @@
-//! A batch of media sent by a program (grok-pilot's Point & Collect, a script, the browser
+//! A batch of media sent by a program (the browser extension, a script, or the native
 //! host): \`{"batch": {...}}\`, answered (\`mdm_ipc::batch\`). Many addresses with one quality,
 //! format, codec, save folder and optional subfolder; a YouTube playlist is listed and its
 //! videos added as one group; a profile, its stories or highlights go to gallery-dl as the

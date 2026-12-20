@@ -12389,7 +12389,7 @@ impl App {
             self.dirty = true;
             return line(&ApiAnswer { api: on });
         }
-        // A batch of media (grok-pilot's Point & Collect, a script, the browser host): added
+        // A batch of media (the browser extension, a script, or the native host): added
         // with its quality, format, codec and folder, and answered with what was added.
         if !cmd.remote && cmd.batch.is_some() {
             return self.answer_batch(cmd);

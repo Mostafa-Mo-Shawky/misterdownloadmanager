@@ -853,11 +853,50 @@ function smartDrawQueue() {
     list.append(li);
   }
   const n = smartQueue.length;
+  $("smart-batch").classList.toggle("is-empty", !n);
   $("smart-batch-count").textContent = n ? String(n) : "";
   $("smart-batch-count").hidden = !n;
   $("smart-batch-empty").hidden = Boolean(n);
   $("smart-batch-opts").hidden = !n;
   $("smart-batch-actions").hidden = !n;
+  smartUpdateBatchSummary();
+}
+
+function smartUpdateSummary() {
+  const el = $("smart-summary");
+  if (!el || !smartInfo || !smartInfo.smart) return;
+  const c = smartInfo.smart;
+  const parts = [];
+  if (c.kind === "social") {
+    const lim = $("smart-limit").value.trim();
+    if (lim) parts.push(`≤ ${lim}`);
+  } else {
+    const qSel = $("smart-quality");
+    const fSel = $("smart-format");
+    if (qSel && qSel.selectedOptions[0]) parts.push(qSel.selectedOptions[0].textContent.trim());
+    if (fSel && fSel.selectedOptions[0]) parts.push(fSel.selectedOptions[0].textContent.trim());
+    if (c.kind === "playlist") {
+      const rng = $("smart-range").value.trim();
+      if (rng) parts.push(`#${rng}`);
+      if ($("smart-numbered").checked) parts.push("01-Title");
+    }
+  }
+  const sub = $("smart-subfolder").value.trim();
+  if (sub) parts.push(`/${sub}`);
+  el.textContent = parts.join(" · ");
+}
+
+function smartUpdateBatchSummary() {
+  const el = $("smart-batch-summary");
+  if (!el) return;
+  const parts = [];
+  const qSel = $("smart-batch-quality");
+  const fSel = $("smart-batch-format");
+  if (qSel && qSel.selectedOptions[0]) parts.push(qSel.selectedOptions[0].textContent.trim());
+  if (fSel && fSel.selectedOptions[0]) parts.push(fSel.selectedOptions[0].textContent.trim());
+  const sub = $("smart-batch-subfolder").value.trim();
+  if (sub) parts.push(`/${sub}`);
+  el.textContent = parts.join(" · ");
 }
 
 function smartModes(c) {
@@ -931,19 +970,29 @@ function smartDrawStreams() {
         b.addEventListener("click", fn);
         return b;
       };
-      li.append(
-        mk("popup_smart_add_batch", "subtle", () => {
-          if (smartQueueAdd(m.url, name.textContent, "stream")) smartSay("popup_smart_added");
-        }),
-        mk("popup_smart_later", "", async () => {
+      const acts = document.createElement("span");
+      acts.className = "smart-row-acts";
+      const addB = document.createElement("button");
+      addB.type = "button";
+      addB.className = "btn subtle icon-plus";
+      addB.textContent = "+";
+      addB.title = t("popup_smart_add_batch");
+      addB.setAttribute("aria-label", `${t("popup_smart_add_batch")}: ${name.textContent}`);
+      addB.addEventListener("click", () => {
+        if (smartQueueAdd(m.url, name.textContent, "stream")) smartSay("popup_smart_added");
+      });
+      acts.append(
+        addB,
+        mk("popup_smart_later", "subtle", async () => {
           const r = await ask({ type: "smart-media", tab: smartTab.id, url: m.url, later: true });
           smartSay(r.ok ? "popup_smart_sent" : "popup_smart_failed", !r.ok);
         }),
-        mk("popup_smart_download", "accent", async () => {
+        mk("popup_smart_download", "tonal", async () => {
           const r = await ask({ type: "smart-media", tab: smartTab.id, url: m.url });
           smartSay(r.ok ? "popup_smart_sent" : "popup_smart_failed", !r.ok);
         }),
       );
+      li.append(acts);
     }
     list.append(li);
   }
@@ -1027,11 +1076,20 @@ async function smartStart() {
     $("smart-now").textContent = t("popup_smart_download");
   }
   smartDest();
+  smartUpdateSummary();
   // In front of the user: the smart panel's tab, unless the popup was opened on a tab of its own.
   if (!query.has("tab") && !query.has("page")) selectTab("page");
 }
 
-$("smart-subfolder").addEventListener("input", smartDest);
+$("smart-subfolder").addEventListener("input", () => { smartDest(); smartUpdateSummary(); });
+for (const id of ["smart-quality", "smart-format", "smart-range", "smart-numbered", "smart-limit"]) {
+  $(id).addEventListener("change", smartUpdateSummary);
+  $(id).addEventListener("input", smartUpdateSummary);
+}
+for (const id of ["smart-batch-quality", "smart-batch-format", "smart-batch-subfolder"]) {
+  $(id).addEventListener("change", smartUpdateBatchSummary);
+  $(id).addEventListener("input", smartUpdateBatchSummary);
+}
 $("smart-now").addEventListener("click", () => {
   const b = smartBatchFor(false);
   if (b) smartSend(b);
@@ -1083,6 +1141,7 @@ smartStart();
 // ---- the full page scan ------------------------------------------------------------------------
 
 let scanItems = [];
+let scanFilter = null;
 
 function scanName(x) {
   if (x.name) return x.name;
@@ -1111,23 +1170,11 @@ async function scanDownload(x, later) {
   smartSay(r && r.ok ? "popup_smart_sent" : "popup_smart_failed", !(r && r.ok));
 }
 
-function scanDraw(res) {
-  scanItems = (res && res.items) || [];
-  $("scan").hidden = false;
-  $("scan-count").textContent = scanItems.length ? String(scanItems.length) : "";
-  $("scan-count").hidden = !scanItems.length;
-  const counts = $("scan-counts");
-  counts.textContent = "";
-  const label = { stream: "Streams", video: "Videos", audio: "Audio", embed: "Embeds", link: "Files", image: "Images" };
-  for (const [k, n] of Object.entries((res && res.counts) || {})) {
-    const c = document.createElement("span");
-    c.className = "scan-count";
-    c.textContent = `${label[k] || k} · ${n}`;
-    counts.append(c);
-  }
+function scanRenderList() {
   const list = $("scan-list");
   list.textContent = "";
-  for (const x of scanItems) {
+  const shown = scanFilter ? scanItems.filter((x) => x.kind === scanFilter) : scanItems;
+  for (const x of shown) {
     const li = document.createElement("li");
     li.className = "smart-item scan-item";
     const tag = document.createElement("span");
@@ -1147,26 +1194,52 @@ function scanDraw(res) {
     } else {
       const acts = document.createElement("span");
       acts.className = "scan-acts";
-      const mk = (key, cls, fn) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `btn ${cls}`;
-        b.textContent = t(key);
-        b.addEventListener("click", fn);
-        return b;
-      };
-      acts.append(
-        mk("popup_smart_add_batch", "subtle", () => {
-          if (smartQueueAdd(x.url, scanName(x), x.kind === "stream" ? "stream" : x.kind === "embed" || x.kind === "video" ? "video" : "page")) smartSay("popup_smart_added");
-        }),
-        mk("popup_smart_download", "accent", () => scanDownload(x, false)),
-      );
+      const addB = document.createElement("button");
+      addB.type = "button";
+      addB.className = "btn subtle icon-plus";
+      addB.textContent = "+";
+      addB.title = t("popup_smart_add_batch");
+      addB.setAttribute("aria-label", `${t("popup_smart_add_batch")}: ${scanName(x)}`);
+      addB.addEventListener("click", () => {
+        if (smartQueueAdd(x.url, scanName(x), x.kind === "stream" ? "stream" : x.kind === "embed" || x.kind === "video" ? "video" : "page")) smartSay("popup_smart_added");
+      });
+      const dlB = document.createElement("button");
+      dlB.type = "button";
+      dlB.className = "btn tonal";
+      dlB.textContent = t("popup_smart_download");
+      dlB.addEventListener("click", () => scanDownload(x, false));
+      acts.append(addB, dlB);
       li.append(acts);
     }
     list.append(li);
   }
-  $("scan-none").hidden = Boolean(scanItems.length);
-  $("scan-all").hidden = !scanItems.some((x) => !x.drm);
+  $("scan-none").hidden = Boolean(shown.length);
+  $("scan-all").hidden = !shown.some((x) => !x.drm);
+}
+
+function scanDraw(res) {
+  scanItems = (res && res.items) || [];
+  if (scanFilter && !scanItems.some((x) => x.kind === scanFilter)) scanFilter = null;
+  $("scan").hidden = false;
+  $("scan-count").textContent = scanItems.length ? String(scanItems.length) : "";
+  $("scan-count").hidden = !scanItems.length;
+  const counts = $("scan-counts");
+  counts.textContent = "";
+  const label = { stream: "Streams", video: "Videos", audio: "Audio", embed: "Embeds", link: "Files", image: "Images" };
+  for (const [k, n] of Object.entries((res && res.counts) || {})) {
+    const c = document.createElement("button");
+    c.type = "button";
+    c.className = "scan-count";
+    c.setAttribute("aria-pressed", String(scanFilter === k));
+    c.textContent = `${label[k] || k} · ${n}`;
+    c.addEventListener("click", () => {
+      scanFilter = scanFilter === k ? null : k;
+      for (const btn of counts.children) btn.setAttribute("aria-pressed", String(btn === c && scanFilter === k));
+      scanRenderList();
+    });
+    counts.append(c);
+  }
+  scanRenderList();
 }
 
 async function scanRun() {
